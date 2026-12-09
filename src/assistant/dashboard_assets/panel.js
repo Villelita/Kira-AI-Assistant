@@ -1,0 +1,766 @@
+"use strict";
+
+const strings = {
+  es: {
+    brand: "Kira", tasks: "Tareas", local: "Panel local",
+    overviewTitle: "Vista general", overviewTab: "Resumen", overviewTabs: "Secciones de la vista general",
+    voiceTitle: "Transcripción por voz", voiceLabel: "Voz local", voiceIdle: "En espera",
+    voicePrompt: "Graba una frase para verla en texto.", voiceStart: "Grabar voz", voiceListening: "Grabando",
+    voicePreparing: "Preparando micrófono", voicePermission: "Si el navegador te lo pide, permite el acceso al micrófono.",
+    voiceLimit: "Pulsa detener al terminar. Límite de {number} segundos.", voiceFinish: "Detener y transcribir",
+    voiceProcessing: "Transcribiendo", voiceProcessingHelp: "Procesando la grabación en este equipo.",
+    voiceResponse: "Transcripción", voiceRestart: "Grabar otra vez", voiceError: "No se completó la transcripción",
+    voiceDenied: "El acceso al micrófono está bloqueado. Revisa los permisos de este sitio en tu navegador.",
+    voiceDevice: "No pude usar el micrófono. Revisa que esté conectado y disponible.",
+    voiceBrowser: "Abre el panel local en Edge o Chrome para grabar.",
+    voiceUnavailable: "Falta el motor de voz local o su modelo. Ejecuta scripts/setup-whisper.ps1.",
+    voiceAudio: "No pude leer el formato de la grabación. Inténtalo otra vez.",
+    voiceTooShort: "La grabación fue demasiado corta. Prueba con una frase completa.",
+    voiceNoSpeech: "No detecté voz. Acércate al micrófono y vuelve a grabar.",
+    voiceBusy: "El modelo local está ocupado. Espera a que termine la operación.",
+    voiceTimeout: "El modelo tardó demasiado. Prueba con una frase más corta.",
+    voiceFailed: "El motor local no pudo transcribir la grabación. Inténtalo otra vez.",
+    voiceReview: "Revisar para enviar", chatTab: "Chat", chatHelp: "La conversación se conserva en esta pestaña.",
+    chatReset: "Nueva conversación", chatLog: "Conversación local", chatDraft: "Tu mensaje",
+    chatPlaceholder: "Escribe tu mensaje o revisa la transcripción.", chatSend: "Enviar",
+    chatUser: "Tú", chatAssistant: "Asistente", chatGenerating: "Generando respuesta en este equipo…",
+    chatDraftExists: "Ya tienes un borrador. Envíalo o vacía el campo para cargar la transcripción.",
+    chatVoiceBusy: "Termina o cancela la grabación antes de enviar.",
+    chatInvalid: "Escribe un mensaje de hasta 1500 caracteres.",
+    chatContext: "El mensaje supera el contexto del modelo. Acórtalo e inténtalo de nuevo.",
+    chatUnavailable: "Falta el motor de chat o su modelo. Ejecuta scripts/setup-llama.ps1.",
+    chatBusy: "El modelo local está ocupado. El borrador sigue listo para reenviar.",
+    chatFailed: "No pude generar una respuesta. Conservé tu borrador para que puedas reintentar.",
+    newTask: "Nueva tarea", open: "Pendientes", overdue: "Vencidas", completed: "Completadas", focus: "Por atender",
+    openBadge: "Pendiente", overdueBadge: "Vencida", completedBadge: "Completada",
+    allTasks: "Ver tareas", latestMail: "Último correo",
+    openGmail: "Abrir Gmail", tasksHelp: "Organiza y completa las tareas guardadas en este equipo.", refresh: "Actualizar",
+    taskList: "Lista de tareas", filterTasks: "Filtrar tareas", active: "Activas", all: "Todas", title: "Título",
+    titleHint: "Ej. Revisar el informe", optionalDate: "Fecha límite (opcional)", addTask: "Crear tarea", complete: "Completar",
+    loading: "Cargando…", noActive: "No tienes tareas activas.", noFilter: "No hay tareas para este filtro.",
+    noDate: "Sin fecha", taskAdded: "Tarea creada.", taskCompleted: "Tarea completada.",
+    gmailHelp: "Elige un correo para ver su resumen y las tareas sugeridas.", connect: "Conectar Gmail", disconnect: "Desconectar",
+    recent: "Correos recientes", review: "Vista previa del correo", gmailStart: "Conecta tu cuenta para listar los correos recientes.",
+    gmailEmpty: "No hay correos recientes en la bandeja.", gmailPick: "Selecciona un correo de la lista.",
+    gmailConsent: "Confirma el acceso de lectura en la ventana de Google.", noSubject: "Sin asunto", noSender: "Remitente desconocido",
+    summary: "Resumen con evidencia", suggestions: "Tareas sugeridas", noSummary: "No hay extractos para resumir.",
+    moreSuggestions: "Se muestran las primeras {number} sugerencias.",
+    noSuggestions: "No encontré tareas sugeridas en este correo.", line: "Línea {number}", lines: "Líneas {number}",
+    html: "Los números de línea corresponden al texto extraído del HTML.", noBody: "Este correo no tiene texto disponible para analizar.",
+    reviewDates: "Revisa las fechas o cambios en las líneas {number}.", owner: "Responsable", pendingDate: "Fecha por confirmar",
+    confirmSave: "Guardar tarea", confirmHelp: "Revisa el título y el plazo antes de guardar.", cancel: "Cancelar", save: "Guardar tarea",
+    saved: "Tarea guardada.", alreadySaved: "Esta tarea ya estaba guardada.",
+    session: "La sesión del panel expiró. Abre el lanzador para iniciar otra sesión.",
+    origin: "Abre el panel desde su lanzador local.", taskTitle: "Escribe un título de hasta 240 caracteres.",
+    taskDate: "Revisa la fecha y hora de la tarea.", taskMissing: "No encontré esa tarea. Actualiza la lista.",
+    gmailConfig: "No encontré la configuración local de Gmail. Revisa el archivo de cliente del proyecto.",
+    gmailUnavailable: "No pude acceder a Gmail. Vuelve a conectar tu cuenta e inténtalo otra vez.",
+    gmailBusy: "Ya hay una operación de Gmail en curso. Espera a que termine.",
+    gmailMessageMissing: "El correo ya no está en la lista. Actualiza Gmail.", gmailBody: "No pude leer el contenido de este correo.",
+    gmailReviewExpired: "Vuelve a seleccionar el correo y revisa la sugerencia antes de guardarla.",
+    gmailConfirmation: "Confirma el guardado para continuar.", gmailSuggestionMissing: "No encontré esa sugerencia en el correo.",
+    invalidRequest: "No pude procesar esa solicitud.", localError: "Ocurrió un error local. Inténtalo otra vez.",
+    network: "No pude conectar con el panel. Revisa que el lanzador siga abierto.",
+  },
+  en: {
+    brand: "Kira", tasks: "Tasks", local: "Local dashboard",
+    overviewTitle: "At a glance", overviewTab: "Overview", overviewTabs: "Overview sections",
+    voiceTitle: "Speech transcription", voiceLabel: "Local voice", voiceIdle: "Standing by",
+    voicePrompt: "Record a phrase to see it as text.", voiceStart: "Record voice", voiceListening: "Recording",
+    voicePreparing: "Preparing your microphone", voicePermission: "Allow microphone access if your browser asks.",
+    voiceLimit: "Press stop when you finish. Limit of {number} seconds.", voiceFinish: "Stop and transcribe",
+    voiceProcessing: "Transcribing", voiceProcessingHelp: "Processing the recording on this computer.",
+    voiceResponse: "Transcript", voiceRestart: "Record again", voiceError: "Transcription did not finish",
+    voiceDenied: "Microphone access is blocked. Review this site’s permissions in your browser.",
+    voiceDevice: "Could not use your microphone. Check that it’s connected and available.",
+    voiceBrowser: "Open the local dashboard in Edge or Chrome to record.",
+    voiceUnavailable: "The local speech engine or model is missing. Run scripts/setup-whisper.ps1.",
+    voiceAudio: "Could not read the recording format. Try again.",
+    voiceTooShort: "The recording was too short. Try a full sentence.",
+    voiceNoSpeech: "No speech was detected. Move closer to your microphone and try again.",
+    voiceBusy: "The local model is busy. Wait for the current operation to finish.",
+    voiceTimeout: "The model took too long. Try a shorter phrase.",
+    voiceFailed: "The local engine could not transcribe the recording. Try again.",
+    voiceReview: "Review before sending", chatTab: "Chat", chatHelp: "The conversation stays in this tab.",
+    chatReset: "New conversation", chatLog: "Local conversation", chatDraft: "Your message",
+    chatPlaceholder: "Write your message or review the transcript.", chatSend: "Send",
+    chatUser: "You", chatAssistant: "Assistant", chatGenerating: "Generating a reply on this computer…",
+    chatDraftExists: "You already have a draft. Send it or clear the field to load the transcript.",
+    chatVoiceBusy: "Finish or cancel the recording before sending.",
+    chatInvalid: "Enter a message of up to 1,500 characters.",
+    chatContext: "The message exceeds the model’s context. Shorten it and try again.",
+    chatUnavailable: "The local chat engine or model is missing. Run scripts/setup-llama.ps1.",
+    chatBusy: "The local model is busy. Your draft is ready to resend.",
+    chatFailed: "Could not generate a reply. Your draft is ready to retry.",
+    newTask: "New task", open: "Pending", overdue: "Overdue", completed: "Completed", focus: "Needs attention",
+    openBadge: "Pending", overdueBadge: "Overdue", completedBadge: "Completed",
+    allTasks: "View tasks", latestMail: "Latest email",
+    openGmail: "Open Gmail", tasksHelp: "Organize and complete the tasks saved on this computer.", refresh: "Refresh",
+    taskList: "Task list", filterTasks: "Filter tasks", active: "Active", all: "All", title: "Title",
+    titleHint: "E.g. Review the report", optionalDate: "Due date (optional)", addTask: "Create task", complete: "Complete",
+    loading: "Loading…", noActive: "You have no active tasks.", noFilter: "There are no tasks matching this filter.",
+    noDate: "No due date", taskAdded: "Task created.", taskCompleted: "Task completed.",
+    gmailHelp: "Choose an email to see its summary and suggested tasks.", connect: "Connect Gmail", disconnect: "Disconnect",
+    recent: "Recent email", review: "Email preview", gmailStart: "Connect your account to list recent email.",
+    gmailEmpty: "There are no recent inbox messages.", gmailPick: "Select an email from the list.",
+    gmailConsent: "Approve read access in the Google window.", noSubject: "No subject", noSender: "Unknown sender",
+    summary: "Summary with evidence", suggestions: "Suggested tasks", noSummary: "There are no excerpts to summarize.",
+    moreSuggestions: "Showing the first {number} suggestions.",
+    noSuggestions: "No tasks were suggested for this email.", line: "Line {number}", lines: "Lines {number}",
+    html: "Line numbers refer to text extracted from HTML.", noBody: "This email has no text available for analysis.",
+    reviewDates: "Check the dates or changes on lines {number}.", owner: "Owner", pendingDate: "Due date to confirm",
+    confirmSave: "Save task", confirmHelp: "Review the title and due date before saving.", cancel: "Cancel", save: "Save task",
+    saved: "Task saved.", alreadySaved: "This task was already saved.",
+    session: "The dashboard session expired. Open the launcher to start a new session.",
+    origin: "Open the dashboard from its local launcher.", taskTitle: "Enter a title of up to 240 characters.",
+    taskDate: "Check the task’s date and time.", taskMissing: "That task was not found. Refresh the list.",
+    gmailConfig: "The local Gmail configuration is missing. Check the project’s client file.",
+    gmailUnavailable: "Could not reach Gmail. Reconnect your account and try again.",
+    gmailBusy: "A Gmail operation is already in progress. Wait for it to finish.",
+    gmailMessageMissing: "That email is no longer in the list. Refresh Gmail.", gmailBody: "Could not read this email’s contents.",
+    gmailReviewExpired: "Select the email again and review the suggestion before saving.",
+    gmailConfirmation: "Confirm the save to continue.", gmailSuggestionMissing: "That suggestion was not found in the email.",
+    invalidRequest: "Could not process that request.", localError: "A local error occurred. Try again.",
+    network: "Could not reach the dashboard. Check that the launcher is still running.",
+  },
+};
+
+const byId = (id) => document.getElementById(id);
+const textNodes = document.querySelectorAll("[data-text]");
+const tabs = [...document.querySelectorAll("[data-view]")];
+const dialog = byId("save-dialog");
+const voiceStages = {
+  idle: { status: "voiceIdle", caption: "voicePrompt", action: "voiceStart" },
+  requesting: { status: "voicePreparing", caption: "voicePermission", action: "voiceStart" },
+  listening: { status: "voiceListening", caption: "voiceLimit", action: "voiceFinish" },
+  transcribing: { status: "voiceProcessing", caption: "voiceProcessingHelp", action: "voiceFinish" },
+  response: { status: "voiceResponse", action: "voiceRestart" },
+  error: { status: "voiceError", action: "voiceRestart" },
+};
+
+function readStorage(store, key) {
+  try { return window[store].getItem(key); } catch { return null; }
+}
+
+function writeStorage(store, key, value) {
+  try { window[store].setItem(key, value); } catch { /* The current page still works. */ }
+}
+
+const initialKey = location.hash.slice(1);
+if (/^[A-Za-z0-9_-]{43}$/.test(initialKey)) {
+  writeStorage("sessionStorage", "assistant-session", initialKey);
+  history.replaceState(null, "", location.pathname);
+}
+const sessionKey = /^[A-Za-z0-9_-]{43}$/.test(initialKey)
+  ? initialKey : readStorage("sessionStorage", "assistant-session");
+let language = readStorage("localStorage", "assistant-language") === "en" ? "en" : "es";
+
+const state = {
+  view: "home", voiceStage: "idle", voiceError: null, transcript: null, capture: null,
+  chatTurns: [], chatBusy: false, chatStatus: null,
+  tasks: [], loadingTasks: true, taskError: null, taskBusy: false,
+  gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null,
+  confirmation: null, saving: false, notices: {},
+};
+
+function translate(key, number) {
+  return (strings[language][key] || strings[language].localError).replace("{number}", String(number ?? ""));
+}
+
+function element(tag, className, text) {
+  const item = document.createElement(tag);
+  if (className) item.className = className;
+  if (text !== undefined) item.textContent = text;
+  return item;
+}
+
+function displayDate(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(language === "es" ? "es-MX" : "en-US", {
+    dateStyle: "medium", timeStyle: "short",
+  }).format(date);
+}
+
+function renderNotices() {
+  for (const id of ["session-notice", "task-notice", "gmail-notice", "confirm-notice"]) {
+    const node = byId(id);
+    const detail = state.notices[id];
+    node.hidden = !detail;
+    node.textContent = detail ? translate(detail.key) : "";
+    node.classList.toggle("error", Boolean(detail?.error));
+  }
+}
+
+function notice(id, key, error = false) {
+  state.notices[id] = key ? { key, error } : null;
+  renderNotices();
+}
+
+async function request(path, body, speechLanguage) {
+  if (!sessionKey) {
+    notice("session-notice", "session", true);
+    throw new Error("session");
+  }
+  const options = { headers: { "X-Assistant-Session": sessionKey }, cache: "no-store" };
+  if (body !== undefined) {
+    options.method = "POST";
+    options.headers["Content-Type"] = speechLanguage ? "audio/wav" : "application/json";
+    if (speechLanguage) options.headers["X-Assistant-Speech-Language"] = speechLanguage;
+    options.body = speechLanguage ? body : JSON.stringify(body);
+  }
+  let response;
+  try { response = await fetch(path, options); } catch { throw new Error("network"); }
+  const data = await response.json().catch(() => ({ error: "localError" }));
+  if (!response.ok) {
+    if (data.error === "session" || data.error === "origin") notice("session-notice", data.error, true);
+    throw new Error(data.error || "localError");
+  }
+  return data;
+}
+
+function setView(view, focusTab = false) {
+  state.view = view;
+  for (const tab of tabs) {
+    const selected = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    byId(tab.getAttribute("aria-controls")).hidden = !selected;
+    if (selected && focusTab) tab.focus();
+  }
+}
+
+function renderVoice() {
+  const stage = voiceStages[state.voiceStage];
+  const caption = byId("voice-caption");
+  byId("voice-console").dataset.stage = state.voiceStage;
+  byId("voice-status").textContent = translate(stage.status);
+  caption.textContent = state.transcript?.text ?? translate(state.voiceError || stage.caption, state.capture?.maxSeconds);
+  if (state.transcript) caption.lang = state.transcript.language;
+  else caption.removeAttribute("lang");
+  byId("voice-action").disabled = state.chatBusy || ["requesting", "transcribing"].includes(state.voiceStage);
+  byId("voice-cancel").hidden = !["requesting", "listening"].includes(state.voiceStage);
+  byId("voice-review").hidden = !state.transcript;
+  byId("voice-review").disabled = state.chatBusy;
+  byId("voice-action-label").textContent = translate(stage.action);
+  renderChatControls();
+}
+
+function voiceActive() {
+  return ["requesting", "listening", "transcribing"].includes(state.voiceStage);
+}
+
+function renderChatControls() {
+  const draft = byId("chat-draft");
+  const tooLong = draft.value.length > draft.maxLength;
+  const status = byId("chat-status");
+  const detail = tooLong ? { key: "chatInvalid", error: true } : state.chatStatus;
+  const key = detail?.key || (voiceActive() && draft.value.trim() ? "chatVoiceBusy" : "");
+  const message = key ? translate(key) : "";
+  if (status.textContent !== message) status.textContent = message;
+  status.classList.toggle("error", Boolean(detail?.error));
+  draft.readOnly = state.chatBusy;
+  byId("chat-send").disabled = state.chatBusy || voiceActive() || tooLong || !draft.value.trim();
+  byId("chat-reset").hidden = state.chatTurns.length === 0;
+  byId("chat-reset").disabled = state.chatBusy;
+}
+
+function renderChat() {
+  const log = byId("chat-log");
+  log.hidden = state.chatTurns.length === 0;
+  const messages = state.chatTurns.flatMap((turn) => [
+    ["user", "chatUser", turn.user], ["assistant", "chatAssistant", turn.assistant],
+  ]);
+  log.replaceChildren(...messages.map(([role, label, text]) => {
+    const item = element("div", `chat-message ${role}`);
+    item.append(element("strong", null, translate(label)), element("p", null, text));
+    return item;
+  }));
+  renderChatControls();
+}
+
+function reviewTranscript() {
+  if (!state.transcript || state.chatBusy) return;
+  const draft = byId("chat-draft");
+  setView("chat");
+  if (draft.value.trim()) state.chatStatus = { key: "chatDraftExists" };
+  else {
+    draft.value = state.transcript.text;
+    state.chatStatus = null;
+  }
+  renderChatControls();
+  draft.focus();
+}
+
+async function sendChat(event) {
+  event.preventDefault();
+  if (byId("chat-send").disabled) return;
+  const draft = byId("chat-draft");
+  const prompt = draft.value.trim();
+  const turns = state.chatTurns.slice(-3).map(({ user, assistant }) => ({
+    user, assistant: Array.from(assistant).slice(0, 4096).join(""),
+  }));
+  state.chatBusy = true;
+  state.chatStatus = { key: "chatGenerating" };
+  renderVoice();
+  try {
+    const data = await request("/api/chat", { prompt, turns });
+    state.chatTurns.push({ user: prompt, assistant: data.text });
+    draft.value = "";
+    state.chatStatus = null;
+  } catch (error) {
+    state.chatStatus = { key: error.message, error: true };
+  } finally {
+    state.chatBusy = false;
+    renderVoice();
+    renderChat();
+  }
+}
+
+function releaseCapture(capture) {
+  clearTimeout(capture.timer);
+  if (capture.node) capture.node.port.onmessage = null;
+  capture.stream?.getTracks().forEach((track) => track.stop());
+  if (capture.context) void capture.context.close().catch(() => {});
+}
+
+function cancelCapture() {
+  if (!state.capture) return;
+  releaseCapture(state.capture);
+  state.capture = null;
+  state.voiceStage = "idle";
+  renderVoice();
+}
+
+async function encodeVoiceWav(capture) {
+  const sampleRate = 16000;
+  const length = Math.floor(capture.length * sampleRate / capture.context.sampleRate);
+  if (length < Math.floor(sampleRate / 3)) throw new Error("voiceTooShort");
+  const resampler = new OfflineAudioContext(1, length, sampleRate);
+  const input = resampler.createBuffer(1, capture.length, capture.context.sampleRate);
+  const channel = input.getChannelData(0);
+  let offset = 0;
+  for (const chunk of capture.chunks) {
+    channel.set(chunk, offset);
+    offset += chunk.length;
+  }
+  const source = resampler.createBufferSource();
+  source.buffer = input;
+  source.connect(resampler.destination);
+  source.start();
+  const result = await resampler.startRendering();
+  const wav = new DataView(new ArrayBuffer(44 + length * 2));
+  // RIFF/WAVE header for mono, signed 16-bit PCM.
+  wav.setUint32(0, 0x52494646);
+  wav.setUint32(4, wav.byteLength - 8, true);
+  wav.setUint32(8, 0x57415645);
+  wav.setUint32(12, 0x666d7420);
+  wav.setUint32(16, 16, true);
+  wav.setUint16(20, 1, true);
+  wav.setUint16(22, 1, true);
+  wav.setUint32(24, sampleRate, true);
+  wav.setUint32(28, sampleRate * 2, true);
+  wav.setUint16(32, 2, true);
+  wav.setUint16(34, 16, true);
+  wav.setUint32(36, 0x64617461);
+  wav.setUint32(40, length * 2, true);
+  result.getChannelData(0).forEach((sample, index) => {
+    const clipped = Math.max(-1, Math.min(1, sample));
+    wav.setInt16(44 + index * 2, clipped * (clipped < 0 ? 32768 : 32767), true);
+  });
+  return wav.buffer;
+}
+
+function reportVoiceError(code) {
+  state.voiceError = Object.hasOwn(strings[language], code) ? code : "voiceFailed";
+  state.voiceStage = "error";
+  renderVoice();
+}
+
+async function finishCapture(capture) {
+  if (state.capture !== capture) return;
+  releaseCapture(capture);
+  state.capture = null;
+  state.voiceStage = "transcribing";
+  renderVoice();
+  try {
+    const wav = await encodeVoiceWav(capture);
+    const data = await request("/api/voice/transcribe", wav, capture.language);
+    state.transcript = { text: data.text, language: capture.language };
+    state.voiceStage = "response";
+    renderVoice();
+  } catch (error) {
+    reportVoiceError(error.message);
+  }
+}
+
+async function startCapture() {
+  const capture = { language, chunks: [], length: 0 };
+  state.capture = capture;
+  state.voiceError = null;
+  state.transcript = null;
+  state.voiceStage = "requesting";
+  renderVoice();
+  try {
+    if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext || !window.AudioWorkletNode) {
+      throw new Error("voiceBrowser");
+    }
+    const status = await request("/api/voice");
+    if (state.capture !== capture) return;
+    if (!status.ready) throw new Error("voiceUnavailable");
+    capture.maxSeconds = status.max_seconds;
+    capture.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+    if (state.capture !== capture) {
+      releaseCapture(capture);
+      return;
+    }
+    capture.context = new AudioContext();
+    await capture.context.audioWorklet.addModule("/voice-capture.js");
+    await capture.context.resume();
+    if (state.capture !== capture) return;
+    const limit = capture.maxSeconds * capture.context.sampleRate;
+    capture.node = new AudioWorkletNode(capture.context, "voice-capture");
+    capture.node.port.onmessage = ({ data }) => {
+      if (state.capture !== capture) return;
+      const chunk = data.subarray(0, limit - capture.length);
+      capture.chunks.push(chunk);
+      capture.length += chunk.length;
+      if (capture.length >= limit) void finishCapture(capture);
+    };
+    capture.context.createMediaStreamSource(capture.stream).connect(capture.node);
+    capture.node.connect(capture.context.destination);
+    state.voiceStage = "listening";
+    capture.timer = setTimeout(() => finishCapture(capture), capture.maxSeconds * 1000);
+    renderVoice();
+  } catch (error) {
+    if (state.capture !== capture) return;
+    releaseCapture(capture);
+    state.capture = null;
+    const errors = { NotAllowedError: "voiceDenied", NotFoundError: "voiceDevice", NotReadableError: "voiceDevice" };
+    reportVoiceError(errors[error.name] || error.message);
+  }
+}
+
+function taskRow(task, actions) {
+  const row = element("div", "task-row");
+  const copy = element("div", "row-copy");
+  copy.append(element("span", "row-title", task.title),
+    element("span", "row-date", task.due ? displayDate(task.due) : translate("noDate")));
+  if (!actions) {
+    const marker = element("span", `task-marker ${task.status}`);
+    const icon = element("span", "icon icon-clock");
+    marker.setAttribute("aria-hidden", "true");
+    marker.append(icon);
+    row.append(marker);
+  }
+  row.append(copy, element("span", `badge ${task.status}`, translate(`${task.status}Badge`)));
+  if (actions && task.status !== "completed") {
+    const complete = element("button", "button quiet", translate("complete"));
+    complete.type = "button";
+    complete.disabled = state.taskBusy;
+    complete.addEventListener("click", () => completeTask(task.id));
+    row.append(complete);
+  }
+  return row;
+}
+
+function renderTasks() {
+  const home = byId("home-tasks");
+  const list = byId("tasks-list");
+  const counts = { open: 0, overdue: 0, completed: 0 };
+  for (const task of state.tasks) counts[task.status] += 1;
+  for (const status of Object.keys(counts)) {
+    byId(`count-${status}`).textContent = state.loadingTasks || state.taskError ? "—" : counts[status];
+  }
+  byId("add-task").disabled = state.taskBusy;
+  byId("refresh-tasks").disabled = state.loadingTasks || state.taskBusy;
+  if (state.loadingTasks || state.taskError) {
+    const key = state.loadingTasks ? "loading" : state.taskError;
+    home.replaceChildren(element("p", "empty", translate(key)));
+    list.replaceChildren(element("p", "empty", translate(key)));
+    return;
+  }
+  const active = state.tasks.filter((task) => task.status !== "completed");
+  home.replaceChildren(...(active.length ? active.slice(0, 2).map((task) => taskRow(task, false))
+    : [element("p", "empty", translate("noActive"))]));
+  const filter = byId("task-filter").value;
+  const visible = filter === "all" ? state.tasks : filter === "active" ? active
+    : state.tasks.filter((task) => task.status === filter);
+  list.replaceChildren(...(visible.length ? visible.map((task) => taskRow(task, true))
+    : [element("p", "empty", translate("noFilter"))]));
+}
+
+async function loadTasks() {
+  state.loadingTasks = true;
+  renderTasks();
+  try {
+    state.tasks = (await request("/api/tasks")).tasks;
+    state.taskError = null;
+  } catch (error) {
+    state.taskError = error.message;
+  } finally {
+    state.loadingTasks = false;
+    renderTasks();
+  }
+}
+
+async function completeTask(id) {
+  if (state.taskBusy) return;
+  state.taskBusy = true;
+  renderTasks();
+  try {
+    await request("/api/tasks/complete", { id });
+    notice("task-notice", "taskCompleted");
+    await loadTasks();
+  } catch (error) {
+    notice("task-notice", error.message, true);
+  } finally {
+    state.taskBusy = false;
+    renderTasks();
+  }
+}
+
+byId("task-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (state.taskBusy) return;
+  state.taskBusy = true;
+  renderTasks();
+  try {
+    const dateText = byId("task-due").value;
+    const due = dateText ? new Date(dateText).toISOString() : null;
+    await request("/api/tasks/add", { title: byId("task-title").value, due });
+    event.target.reset();
+    byId("task-filter").value = "active";
+    notice("task-notice", "taskAdded");
+    await loadTasks();
+  } catch (error) {
+    notice("task-notice", error instanceof RangeError ? "taskDate" : error.message, true);
+  } finally {
+    state.taskBusy = false;
+    renderTasks();
+  }
+});
+
+function deadlineLabel(suggestion) {
+  if (suggestion.due) return displayDate(suggestion.due);
+  return suggestion.deadline ? `${translate("pendingDate")} · ${suggestion.deadline}` : translate("noDate");
+}
+
+function renderReview() {
+  const card = byId("gmail-review");
+  const review = state.review;
+  if (!review) {
+    card.replaceChildren(element("p", "empty", translate(state.selected && state.gmailBusy ? "loading" : "gmailPick")));
+    return;
+  }
+  card.replaceChildren(element("h3", "", review.subject || translate("noSubject")));
+  if (review.html) card.append(element("p", "muted", translate("html")));
+  if (review.body_issue) {
+    card.append(element("p", "empty", translate("noBody")));
+    return;
+  }
+  card.append(element("h4", "", translate("summary")));
+  if (!review.summary.length) card.append(element("p", "empty", translate("noSummary")));
+  for (const excerpt of review.summary) {
+    const sameLine = excerpt.first_line === excerpt.last_line;
+    const lines = sameLine ? excerpt.first_line : `${excerpt.first_line}–${excerpt.last_line}`;
+    const block = element("blockquote", "excerpt", excerpt.text);
+    block.append(element("span", "muted", translate(sameLine ? "line" : "lines", lines)));
+    card.append(block);
+  }
+  if (review.review_lines.length) {
+    card.append(element("p", "notice", translate("reviewDates", review.review_lines.join(", "))));
+  }
+  card.append(element("h4", "", translate("suggestions")));
+  if (review.suggestion_limit) card.append(element("p", "muted", translate("moreSuggestions", review.suggestion_limit)));
+  if (!review.suggestions.length) card.append(element("p", "empty", translate("noSuggestions")));
+  review.suggestions.forEach((item, index) => {
+    const suggestion = element("div", "suggestion");
+    suggestion.append(element("strong", "row-title", item.title));
+    if (item.owner) suggestion.append(element("p", "muted", `${translate("owner")} · ${item.owner}`));
+    suggestion.append(element("p", "muted", deadlineLabel(item)),
+      element("blockquote", "excerpt", `${translate("line", item.line)} · ${item.evidence}`));
+    const save = element("button", "button", translate("save"));
+    save.type = "button";
+    save.addEventListener("click", () => openConfirmation(index));
+    suggestion.append(save);
+    card.append(suggestion);
+  });
+}
+
+function renderGmail() {
+  const connect = byId("connect-gmail");
+  const disconnect = byId("disconnect-gmail");
+  const list = byId("gmail-list");
+  const latest = state.gmail.messages[0];
+  byId("home-gmail").disabled = state.gmailBusy;
+  byId("home-gmail-title").textContent = latest ? latest.subject || translate("noSubject") : translate("openGmail");
+  byId("home-gmail-detail").textContent = latest
+    ? `${translate("latestMail")} · ${latest.sender || translate("noSender")}`
+    : translate(state.gmail.connected ? "gmailEmpty" : "gmailStart");
+  connect.textContent = translate(state.gmail.connected ? "refresh" : "connect");
+  connect.disabled = state.gmailBusy;
+  disconnect.hidden = !state.gmail.connected;
+  disconnect.disabled = state.gmailBusy;
+  list.replaceChildren();
+  if (!state.gmail.messages.length) {
+    const label = state.gmailBusy ? "loading" : state.gmail.connected ? "gmailEmpty" : "gmailStart";
+    list.append(element("p", "empty", translate(label)));
+  }
+  for (const item of state.gmail.messages) {
+    const button = element("button", "mail-row");
+    button.type = "button";
+    button.disabled = state.gmailBusy;
+    button.setAttribute("aria-pressed", String(state.selected === item.id));
+    button.append(element("span", "mail-subject", item.subject || translate("noSubject")),
+      element("span", "mail-meta", item.sender || translate("noSender")));
+    if (item.received) button.append(element("span", "mail-meta", displayDate(item.received)));
+    button.addEventListener("click", () => openMessage(item.id));
+    list.append(button);
+  }
+  renderReview();
+}
+
+async function gmailOperation(path, id) {
+  if (state.gmailBusy) return;
+  state.gmailBusy = true;
+  state.review = null;
+  state.selected = id || null;
+  notice("gmail-notice", path === "connect" && !state.gmail.connected ? "gmailConsent" : null);
+  renderGmail();
+  try {
+    const data = await request(`/api/gmail/${path}`, id ? { id } : {});
+    if (path === "review") state.review = data;
+    else state.gmail = data;
+    notice("gmail-notice", null);
+  } catch (error) {
+    if (error.message === "gmailUnavailable") state.gmail = { connected: false, messages: [] };
+    notice("gmail-notice", error.message, true);
+  } finally {
+    state.gmailBusy = false;
+    renderGmail();
+  }
+}
+
+function openMessage(id) { gmailOperation("review", id); }
+
+function openConfirmation(index) {
+  if (!state.review || state.saving) return;
+  state.confirmation = { review: state.review.review, index, item: state.review.suggestions[index] };
+  notice("confirm-notice", null);
+  renderConfirmation();
+  dialog.showModal();
+}
+
+function renderConfirmation() {
+  if (!state.confirmation) return;
+  byId("confirm-task").textContent = state.confirmation.item.title;
+  byId("confirm-date").textContent = deadlineLabel(state.confirmation.item);
+  byId("confirm-save").disabled = state.saving;
+  byId("cancel-save").disabled = state.saving;
+}
+
+byId("confirm-save").addEventListener("click", async () => {
+  if (state.saving || !state.confirmation) return;
+  const { review, index } = state.confirmation;
+  state.saving = true;
+  renderConfirmation();
+  try {
+    const result = await request("/api/gmail/save", { review, index, confirmed: true });
+    dialog.close();
+    notice("gmail-notice", result.created ? "saved" : "alreadySaved");
+    await loadTasks();
+  } catch (error) {
+    notice("confirm-notice", error.message, true);
+  } finally {
+    state.saving = false;
+    renderConfirmation();
+  }
+});
+byId("cancel-save").addEventListener("click", () => dialog.close());
+dialog.addEventListener("cancel", (event) => { if (state.saving) event.preventDefault(); });
+dialog.addEventListener("close", () => {
+  if (!dialog.open) state.confirmation = null;
+});
+
+function renderLanguage() {
+  document.documentElement.lang = language;
+  document.title = translate("brand");
+  for (const node of textNodes) node.textContent = translate(node.dataset.text);
+  for (const node of document.querySelectorAll("[data-aria]")) node.setAttribute("aria-label", translate(node.dataset.aria));
+  for (const node of document.querySelectorAll("[data-placeholder]")) node.placeholder = translate(node.dataset.placeholder);
+  const toggle = byId("language");
+  toggle.textContent = language === "es" ? "English" : "Español";
+  toggle.lang = language === "es" ? "en" : "es";
+  byId("overview-date").textContent = new Intl.DateTimeFormat(language === "es" ? "es-MX" : "en-US", {
+    weekday: "long", day: "numeric", month: "long",
+  }).format(new Date());
+  setView(state.view);
+  renderVoice();
+  renderChat();
+  renderNotices();
+  renderTasks();
+  renderGmail();
+  renderConfirmation();
+}
+
+byId("language").addEventListener("click", () => {
+  language = language === "es" ? "en" : "es";
+  writeStorage("localStorage", "assistant-language", language);
+  renderLanguage();
+});
+tabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => setView(tab.dataset.view, true));
+  tab.addEventListener("keydown", (event) => {
+    const destination = {
+      ArrowLeft: (index + tabs.length - 1) % tabs.length,
+      ArrowRight: (index + 1) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key];
+    if (typeof destination !== "number" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    setView(tabs[destination].dataset.view, true);
+  });
+});
+for (const button of document.querySelectorAll("[data-go]")) {
+  button.addEventListener("click", () => setView(button.dataset.go, true));
+}
+byId("home-gmail").addEventListener("click", () => {
+  setView("gmail", true);
+  const latest = state.gmail.messages[0];
+  if (latest) openMessage(latest.id);
+});
+byId("voice-action").addEventListener("click", () => {
+  if (state.voiceStage === "listening") void finishCapture(state.capture);
+  else void startCapture();
+});
+byId("voice-cancel").addEventListener("click", cancelCapture);
+byId("voice-review").addEventListener("click", reviewTranscript);
+byId("chat-draft").addEventListener("input", () => {
+  state.chatStatus = null;
+  renderChatControls();
+});
+byId("chat-form").addEventListener("submit", sendChat);
+byId("chat-reset").addEventListener("click", () => {
+  if (state.chatBusy) return;
+  state.chatTurns = [];
+  state.chatStatus = null;
+  renderChat();
+  byId("chat-draft").focus();
+});
+window.addEventListener("pagehide", cancelCapture);
+byId("task-filter").addEventListener("change", renderTasks);
+byId("refresh-tasks").addEventListener("click", loadTasks);
+byId("connect-gmail").addEventListener("click", () => gmailOperation("connect"));
+byId("disconnect-gmail").addEventListener("click", () => gmailOperation("disconnect"));
+
+renderLanguage();
+loadTasks();
+request("/api/gmail").then((data) => {
+  if (!state.gmailBusy) {
+    state.gmail = data;
+    renderGmail();
+  }
+})
+  .catch((error) => notice("gmail-notice", error.message, true));

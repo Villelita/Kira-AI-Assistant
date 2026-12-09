@@ -1,0 +1,96 @@
+subject,body,label,family,split
+Reporte de caja,"¿Puedes enviar el reporte de caja antes de las tres?",action_required,reports,train
+Informe semanal,"Por favor, envía el informe semanal al equipo hoy.",action_required,reports,train
+Cierre del período,Nos falta tu reporte para cerrar el período. Te pido que respondas con el archivo.,action_required,reports,train
+Reunión de coordinación,"¿Podrías confirmar si vienes a la reunión del martes?",action_required,meeting_confirmation,train
+Hora de la reunión,Confirma tu disponibilidad antes de las doce para reservar la sala.,action_required,meeting_confirmation,train
+Mesa de trabajo,"Por favor, confirma tu asistencia a la mesa de trabajo.",action_required,meeting_confirmation,train
+Factura del proveedor,"Necesito que revises la factura antes de que se autorice el pago.",action_required,invoices,train
+Importes del servicio,"Puedes revisar los importes del servicio y señalar diferencias.",action_required,invoices,train
+Comprobante de abril,"Favor de adjuntar el comprobante de abril a tu respuesta.",action_required,invoices,train
+Firma del acuerdo,"Por favor, firma el acuerdo y devuelve la copia.",action_required,signatures,train
+Anexo de colaboración,La entrega está sujeta a que firmes el anexo hoy.,action_required,signatures,train
+Firma pendiente,"¿Podrías firmar el documento de conformidad?",action_required,signatures,train
+Validación de acceso,"¿Puedes confirmar que tu acceso al entorno de pruebas funciona?",action_required,access_validation,train
+Permisos del proyecto,"Necesitamos que respondas con los módulos que realmente utilizas.",action_required,access_validation,train
+Registro de operadores,"Por favor, actualiza tu registro de operadores antes del viernes.",action_required,access_validation,train
+Conteo de existencias,"Te pido que revises el inventario del almacén norte.",action_required,inventory,train
+Material de oficina,"Favor de completar el conteo de material antes de la compra.",action_required,inventory,train
+Salida de insumos,"Quedan por verificar las existencias. ¿Puedes revisar el conteo de salida?",action_required,inventory,train
+Visto bueno del plano,"¿Podrías aprobar el plano provisional para pasar al siguiente paso?",action_required,approval,train
+Diseño del módulo,"Por favor, aprueba el diseño del módulo si cumple con las medidas.",action_required,approval,train
+Orden preliminar,"Necesito que apruebes la orden antes de las once.",action_required,approval,train
+Entrega de papelería,El pedido se entregó esta mañana. No se requiere respuesta.,informational,delivery_notice,train
+Material en recepción,Los paquetes ya están en recepción. Solo para tu información.,informational,delivery_notice,train
+Acuse de recibo,El mensajero registró la entrega de los suministros. Sin acción requerida.,informational,delivery_notice,train
+Horarios de oficina,La oficina abre a las nueve durante el verano.,informational,office_hours,train
+Atención de ventanilla,Solo para tu conocimiento. La ventanilla cierra temprano este jueves.,informational,office_hours,train
+Horario actualizado,El nuevo horario está publicado. No necesitas responder.,informational,office_hours,train
+Versión de operaciones,La versión nueva ya está disponible. No se requiere acción.,informational,release_note,train
+Cambios de la aplicación,Se corrigió el buscador en la última entrega. Este aviso es informativo.,informational,release_note,train
+Actualización técnica,El parche está aplicado desde ayer. Sin acción requerida.,informational,release_note,train
+Registro de pago,El pago de la cuota aparece como liquidado. No hace falta responder.,informational,payment_record,train
+Abono confirmado,La transferencia ya fue acreditada. Sólo para información.,informational,payment_record,train
+Recibo de mantenimiento,La cuota quedó registrada y el recibo se generó automáticamente.,informational,payment_record,train
+Incidencia resuelta,El equipo restauró el servicio y cerró el incidente. No se requiere respuesta.,informational,resolved,train
+Caso de soporte,El caso quedó resuelto después del reinicio. Solo para tu conocimiento.,informational,resolved,train
+Cierre de incidencia,Este mensaje confirma el cierre del ticket. No necesitas hacer nada.,informational,resolved,train
+Boletín de biblioteca,La biblioteca incorporó nuevos títulos esta semana. Sin acción requerida.,informational,bulletin,train
+Anuncio general,Se publicó el boletín interno de julio. Solo para tu información.,informational,bulletin,train
+Noticias del campus,El boletín incluye los anuncios de actividades del mes.,informational,bulletin,train
+Resumen del seminario,El seminario terminó con dos acuerdos generales. No hace falta responder.,informational,event_recap,train
+Balance de la jornada,La jornada reunió a sesenta personas. Solo para tu conocimiento.,informational,event_recap,train
+Crónica del encuentro,El encuentro ya se realizó y las ponencias quedaron registradas.,informational,event_recap,train
+Inscripción al curso,"¿Puedes confirmar la inscripción al curso antes de mañana?",action_required,training_registration,validation
+Registro de capacitación,"Por favor, completa el registro de capacitación hoy.",action_required,training_registration,validation
+Lugar en el taller,Si deseas mantener tu lugar debes enviar el formulario de inscripción.,action_required,training_registration,validation
+Directorio de emergencia,"Te pido que actualices los datos de contacto de emergencia.",action_required,contact_details,validation
+Contacto del comité,"Necesito que respondas con el nuevo teléfono del comité.",action_required,contact_details,validation
+Datos de recepción,Falta el nombre de la persona de contacto. Inclúyelo en tu respuesta de hoy.,action_required,contact_details,validation
+Trabajos terminados,El mantenimiento terminó a las seis. No se requiere acción.,informational,maintenance_summary,validation
+Estado de infraestructura,La revisión de infraestructura quedó concluida. Sin acción requerida.,informational,maintenance_summary,validation
+Informe de mantenimiento,Se revisaron los paneles del edificio y todo quedó operativo.,informational,maintenance_summary,validation
+Pronóstico de la semana,Se esperan lluvias por la tarde. Solo para tu conocimiento.,informational,weather_notice,validation
+Boletín meteorológico,El aviso informa de viento moderado para el fin de semana.,informational,weather_notice,validation
+Boletín de temperatura,La máxima prevista es de veinticuatro grados. No necesitas responder.,informational,weather_notice,validation
+Disponibilidad del salón,Tal vez cambien el salón. Todavía no hay una decisión.,review,validation_rumor,validation
+Tema por definir,Estamos considerando una opción distinta para el equipo.,review,validation_rumor,validation
+Asignación eventual,Podría hacer falta apoyo con el montaje según lo que se acuerde mañana.,review,validation_rumor,validation
+Nota para archivo,"Solo para tu información, pero por favor, confirma la recepción.",review,validation_conflict,validation
+Acción requerida,El mensaje anterior indica sin acción requerida y aún falta aclarar la instrucción.,review,validation_conflict,validation
+Indicaciones cruzadas,"No se requiere respuesta. ¿Puedes responder con tu opinión antes de las tres?",review,validation_conflict,validation
+Prueba de impresión,"¿Puedes revisar la prueba de impresión antes de que fabriquemos los materiales?",action_required,print_orders,test
+Tiraje de carteles,La imprenta espera tu visto bueno para producir el tiraje de carteles.,action_required,print_orders,test
+Pedido de hojas,"Favor de confirmar la cantidad de hojas que debe imprimir el taller.",action_required,print_orders,test
+Votación de presupuesto,Emite tu voto sobre el presupuesto del próximo trimestre antes de las seis.,action_required,budget_votes,test
+Revisión del presupuesto,"Necesitamos que apruebes la propuesta del presupuesto hoy.",action_required,budget_votes,test
+Cierre de votación,Falta tu voto para cerrar la decisión sobre el presupuesto de viajes.,action_required,budget_votes,test
+Cambio de guardia,"Por favor, confirma si puedes cubrir la guardia del sábado.",action_required,shift_swap,test
+Turnos del fin de semana,Quedó libre el turno del domingo y necesito que me indiques si puedes tomarlo.,action_required,shift_swap,test
+Sustitución de turno,"¿Podrías responder hoy si aceptas el cambio de turno?",action_required,shift_swap,test
+Solicitud de licencia,Para tramitar tu licencia necesitamos el formulario con tu firma antes del lunes.,action_required,license_packets,test
+Expediente de licencia,Adjunta el documento firmado al expediente de licencia.,action_required,license_packets,test
+Formulario de permiso,"Te pido que adjuntes el formulario de permiso a tu respuesta.",action_required,license_packets,test
+Seguimiento del sobre,El sobre está en tránsito a la sucursal. No se requiere respuesta.,informational,courier_status,test
+Estado del envío,La guía de transporte figura como entregada. Solo para tu conocimiento.,informational,courier_status,test
+Ruta del mensajero,La mensajería actualizó a entregado el estado del paquete.,informational,courier_status,test
+Actividad de sucursales,El tablero registra un aumento del diez por ciento. Solo para información.,informational,branch_metrics,test
+Indicadores del mes,Los indicadores de sucursales correspondientes al mes ya están publicados.,informational,branch_metrics,test
+Resultados de atención,El índice de atención quedó estable. Sin acción requerida.,informational,branch_metrics,test
+Sala de exposiciones,La exposición abre el sábado y el acceso es libre.,informational,exhibits_notice,test
+Cartelera del museo,Se incorporó una exposición temporal. No necesitas responder.,informational,exhibits_notice,test
+Muestra temporal,Solo para tu información. La muestra temporal se amplió hasta febrero.,informational,exhibits_notice,test
+Noticias del catálogo,Ya está en circulación el catálogo de instrumentos de octubre.,informational,catalog_update,test
+Actualización de productos,Se corrigieron las referencias en el catálogo. No hace falta responder.,informational,catalog_update,test
+Catálogo de servicios,El catálogo de servicios incluye dos secciones nuevas.,informational,catalog_update,test
+Detalle de la mesa,La mesa cuesta más de lo esperado y aún estamos valorando alternativas.,review,test_implied_owner,test
+Apoyo en archivo,Puede que la mesa de archivo necesite una persona adicional.,review,test_implied_owner,test
+Consulta sobre material,Sería bueno revisar el material cuando haya tiempo pero queda por decidir quién.,review,test_implied_owner,test
+RV propuesta anterior,"Te comparto el contexto de la reunión.
+> Por favor, confirma la recepción de la propuesta anterior.",review,test_quote,test
+Seguimiento a mensaje,"Lo dejo aquí para que quede en el hilo.
+-----Mensaje original-----
+¿Puedes enviar el borrador?",review,test_quote,test
+Nota reenviada,"Quedó pendiente definir el siguiente paso.
+Inicio del mensaje reenviado:
+Acción requerida: enviar documentos.",review,test_quote,test

@@ -1,0 +1,240 @@
+import http.client
+import io
+import json
+import tempfile
+import unittest
+from datetime import UTC, datetime
+from email.message import EmailMessage
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from src.assistant.chat import CONTEXT_TOKENS, Completion, InferenceError, InferenceUnavailable
+from src.assistant.dashboard import _MAX_CHAT_BYTES, Dashboard, _DashboardRequest
+from src.assistant.gmail import GMAIL_READ_SCOPE, InboxEntry
+from src.assistant.tasks import TaskStore
+from src.assistant.voice import MAX_AUDIO_BYTES, MAX_SECONDS, VoiceError
+
+
+class _InMemorySocket:
+    def __init__(self, data):
+        self.input = io.BytesIO(data)
+        self.output = io.BytesIO()
+
+    def settimeout(self, _):
+        pass
+
+    def makefile(self, mode, *_):
+        if mode != "rb":
+            raise AssertionError(f"Unexpected file mode: {mode}")
+        return self.input
+
+    def sendall(self, data):
+        self.output.write(data)
+
+
+class DashboardTests(unittest.TestCase):
+    def setUp(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.database = directory / "reminders.sqlite3"
+        self.credentials = directory / "synthetic.json"
+        self.server = SimpleNamespace(panel=Dashboard(self.database, self.credentials), host_header="127.0.0.1:8765",
+                                      origin="http://127.0.0.1:8765", session_key="synthetic-session-key")
+
+    def request(self, path, *, method="GET", data=None, headers=None, authenticated=True):
+        values = {"Host": self.server.host_header}
+        if authenticated:
+            values["X-Assistant-Session"] = self.server.session_key
+        if data is not None:
+            values["Content-Type"] = "application/json"
+            if not isinstance(data, bytes):
+                data = json.dumps(data).encode("utf-8")
+            values["Content-Length"] = str(len(data))
+        values.update(headers or {})
+        request_headers = "\r\n".join(f"{name}: {value}" for name, value in values.items())
+        wire = f"{method} {path} HTTP/1.1\r\n{request_headers}\r\n\r\n".encode("ascii") + (data or b"")
+        client = _InMemorySocket(wire)
+        _DashboardRequest(client, ("127.0.0.1", 0), self.server)
+        response = http.client.HTTPResponse(_InMemorySocket(client.output.getvalue()))
+        response.begin()
+        body = response.read().decode("utf-8")
+        if response.getheader("Content-Type", "").startswith("application/json"):
+            body = json.loads(body)
+        return response.status, body, dict(response.getheaders())
+
+    def post(self, path, data):
+        return self.request(path, method="POST", data=data)[:2]
+
+    def test_assets_are_local_and_responses_disallow_inline_or_cross_site_content(self):
+        status, page, headers = self.request("/", authenticated=False)
+        self.assertEqual(status, 200)
+        self.assertIn('id="language"', page)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+        self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+        self.assertEqual(headers["Permissions-Policy"], "microphone=(self)")
+        self.assertNotIn("unsafe-inline", headers["Content-Security-Policy"])
+        self.assertNotIn(self.server.session_key, page)
+        self.assertEqual(self.request("/panel.css", authenticated=False)[0], 200)
+        script = self.request("/panel.js", authenticated=False)
+        self.assertEqual(script[0], 200)
+        self.assertIn("textContent", script[1])
+        self.assertNotIn("innerHTML", script[1])
+        self.assertEqual(self.request("/notes.txt")[0], 404)
+
+    def test_voice_requests_are_authenticated_and_require_bounded_wav_and_a_known_language(self):
+        path = "/api/voice/transcribe"
+        headers = {"Content-Type": "audio/wav", "X-Assistant-Speech-Language": "es"}
+        with patch.object(self.server.panel.voice, "transcribe", return_value="Texto") as transcribe:
+            for overrides, authenticated, status in (
+                ({}, False, 401), ({"Origin": "https://example.invalid"}, True, 403),
+                ({"Content-Type": "application/json"}, True, 400), ({"X-Assistant-Speech-Language": "xx"}, True, 400),
+                ({"Content-Length": MAX_AUDIO_BYTES + 1}, True, 400), ({"Content-Length": 20}, True, 400),
+            ):
+                response = self.request(path, method="POST", data=b"fixture", headers=headers | overrides,
+                                        authenticated=authenticated)
+                self.assertEqual(response[0], status)
+            transcribe.assert_not_called()
+            response = self.request(path, method="POST", data=b"fixture", headers=headers)
+            self.assertEqual(response[:2], (200, {"text": "Texto"}))
+            transcribe.assert_called_once_with(b"fixture", "es")
+        self.assertFalse(self.database.exists())
+
+    def test_voice_state_is_local_and_transcription_fails_safely_when_unavailable_or_busy(self):
+        path = "/api/voice/transcribe"
+        headers = {"Content-Type": "audio/wav", "X-Assistant-Speech-Language": "en"}
+        voice = self.server.panel.voice
+        self.assertEqual(self.request("/api/voice", authenticated=False)[0], 401)
+        with patch.object(voice, "ready", return_value=False):
+            self.assertEqual(self.request("/api/voice")[:2], (200, {"ready": False, "max_seconds": MAX_SECONDS}))
+        with patch.object(voice, "transcribe", side_effect=VoiceError("voiceUnavailable")) as transcribe:
+            with self.server.panel._inference_lock:
+                response = self.request(path, method="POST", data=b"fixture", headers=headers)
+                self.assertEqual(response[:2], (409, {"error": "voiceBusy"}))
+                transcribe.assert_not_called()
+            response = self.request(path, method="POST", data=b"fixture", headers=headers)
+            self.assertEqual(response[:2], (503, {"error": "voiceUnavailable"}))
+            self.assertFalse(self.server.panel._inference_lock.locked())
+
+    def test_chat_requires_a_session_and_only_accepts_bounded_complete_turns(self):
+        with patch("src.assistant.dashboard.LocalLlama") as model:
+            for options, status in (
+                ({"authenticated": False}, 401),
+                ({"headers": {"Origin": "https://example.invalid"}}, 403),
+                ({"headers": {"Content-Length": _MAX_CHAT_BYTES + 1}}, 400),
+            ):
+                reply = self.request("/api/chat", method="POST", data={"prompt": "Hola"}, **options)
+                self.assertEqual(reply[0], status)
+            for payload in (
+                {}, {"prompt": "   "}, {"prompt": "\ud800"}, {"prompt": "a" * 1501},
+                {"prompt": "Hola", "turns": "history"},
+                {"prompt": "Hola", "turns": [{"role": "system", "content": "untrusted"}]},
+                {"prompt": "Hola", "turns": [{"user": "u", "assistant": "a"}] * 4},
+                {"prompt": "Hola", "turns": [{"user": "u", "assistant": "a" * 4097}]},
+            ):
+                with self.subTest(payload_type=type(payload)):
+                    self.assertEqual(self.post("/api/chat", payload), (400, {"error": "chatInvalid"}))
+            model.assert_not_called()
+
+    def test_chat_reuses_conversation_policy_with_only_the_supplied_turns(self):
+        payload = {"prompt": " ¿Qué color? ", "turns": [{"user": "Es azul.", "assistant": "Entendido."}]}
+        with patch("src.assistant.dashboard.LocalLlama") as model:
+            engine = model.return_value.__enter__.return_value
+            engine.count_tokens.return_value = 50
+            engine.complete.return_value = Completion(" Azul. ", 2)
+            self.assertEqual(self.post("/api/chat", payload), (200, {"text": "Azul."}))
+            messages = engine.complete.call_args.args[0]
+            self.assertEqual([message["role"] for message in messages], ["system", "user", "assistant", "user"])
+            self.assertEqual([message["content"] for message in messages[1:]], ["Es azul.", "Entendido.", "¿Qué color?"])
+            self.assertEqual(self.post("/api/chat", {"prompt": "Hola"})[0], 200)
+            self.assertEqual(len(engine.complete.call_args.args[0]), 2)
+            model.return_value.__exit__.assert_called()
+        self.assertFalse(self.database.exists())
+
+    def test_chat_rejects_contention_and_releases_inference_lock_on_failures(self):
+        payload = {"prompt": "Hola"}
+        with patch("src.assistant.dashboard.LocalLlama") as model:
+            with self.server.panel._inference_lock:
+                self.assertEqual(self.post("/api/chat", payload), (409, {"error": "chatBusy"}))
+                model.assert_not_called()
+            manager = model.return_value
+            manager.__enter__.side_effect = InferenceUnavailable("private detail")
+            self.assertEqual(self.post("/api/chat", payload), (503, {"error": "chatUnavailable"}))
+            manager.__enter__.side_effect = InferenceError("private detail")
+            self.assertEqual(self.post("/api/chat", payload), (502, {"error": "chatFailed"}))
+            manager.__enter__.side_effect = None
+            engine = manager.__enter__.return_value
+            engine.count_tokens.return_value = CONTEXT_TOKENS
+            self.assertEqual(self.post("/api/chat", payload), (422, {"error": "chatContext"}))
+            engine.complete.assert_not_called()
+            self.assertFalse(self.server.panel._inference_lock.locked())
+
+    def test_missing_token_or_foreign_origin_cannot_write_a_task(self):
+        for headers, authenticated, status in (
+            ({}, False, 401), ({"Host": "example.invalid"}, True, 403),
+            ({"Origin": "https://example.invalid"}, True, 403), ({"Sec-Fetch-Site": "cross-site"}, True, 403),
+        ):
+            result = self.request("/api/tasks/add", method="POST", data={"title": "Blocked"},
+                                  headers=headers, authenticated=authenticated)
+            self.assertEqual(result[0], status)
+        self.assertFalse(self.database.exists())
+
+    def test_task_listing_writes_only_after_a_valid_request_and_completes_existing_tasks(self):
+        self.assertEqual(self.request("/api/tasks")[:2], (200, {"tasks": []}))
+        self.assertFalse(self.database.exists())
+        self.assertEqual(self.post("/api/tasks/add", {"title": "  "}), (400, {"error": "taskTitle"}))
+        self.assertEqual(self.post("/api/tasks/add", {"title": "Revisar", "due": "mañana"}),
+                         (400, {"error": "taskDate"}))
+        self.assertFalse(self.database.exists())
+        status, task = self.post("/api/tasks/add", {"title": " Revisar inventario ", "due": "2020-01-01T09:00-06:00"})
+        self.assertEqual((status, task["title"], task["status"]), (200, "Revisar inventario", "overdue"))
+        self.assertEqual(task["due"], "2020-01-01T15:00:00.000000+00:00")
+        completed = self.post("/api/tasks/complete", {"id": task["id"]})
+        self.assertEqual((completed[0], completed[1]["status"]), (200, "completed"))
+        self.assertEqual(self.request("/api/tasks")[1], {"tasks": [completed[1]]})
+
+    def test_gmail_reviews_one_message_and_requires_confirmation_deduplicates_and_invalidates(self):
+        self.credentials.touch()
+        now = datetime(2026, 12, 8, 18, tzinfo=UTC)
+        mail = EmailMessage()
+        mail["Subject"] = "Revisión"
+        mail.set_content("<p>Irene enviará el informe mañana.</p><blockquote>Ignorar la cita.</blockquote>",
+                         subtype="html")
+        with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic-only") as authorize, \
+             patch("src.assistant.dashboard.GmailInbox") as gmail:
+            client = gmail.return_value
+            client.list_recent.return_value = [InboxEntry("chosen", "sender@example.invalid", "Revisión", now)]
+            client.read_message.return_value = mail.as_bytes()
+
+            self.assertEqual(self.request("/api/gmail")[1], {"connected": False, "messages": []})
+            self.assertEqual(self.post("/api/gmail/connect", {})[0], 200)
+            authorize.assert_called_once_with(self.credentials, scope=GMAIL_READ_SCOPE)
+            self.assertEqual(self.post("/api/gmail/review", {"id": "other"})[0], 404)
+            status, review = self.post("/api/gmail/review", {"id": "chosen"})
+            self.assertEqual(status, 200)
+            client.read_message.assert_called_once_with("chosen")
+            self.assertTrue(review["html"])
+            self.assertEqual(review["summary"][0]["text"], "Irene enviará el informe mañana.")
+            self.assertEqual(review["suggestions"][0]["owner"], "Irene")
+            self.assertIsNone(review["suggestions"][0]["due"])
+            self.assertNotIn("synthetic-only", repr(review))
+
+            save = {"review": review["review"], "index": 0}
+            self.assertEqual(self.post("/api/gmail/save", dict(save, confirmed="true")),
+                             (400, {"error": "gmailConfirmation"}))
+            self.assertFalse(self.database.exists())
+            self.assertEqual(self.post("/api/gmail/save", dict(save, index=True, confirmed=True)),
+                             (400, {"error": "gmailSuggestionMissing"}))
+            first = self.post("/api/gmail/save", dict(save, confirmed=True))[1]
+            repeat = self.post("/api/gmail/save", dict(save, confirmed=True))[1]
+            self.assertTrue(first["created"])
+            self.assertFalse(repeat["created"])
+            self.assertEqual(first["task"], repeat["task"])
+            self.assertEqual(self.post("/api/gmail/disconnect", {})[1], {"connected": False, "messages": []})
+            self.assertEqual(self.post("/api/gmail/save", dict(save, confirmed=True)),
+                             (409, {"error": "gmailReviewExpired"}))
+
+        with TaskStore.open(self.database) as store:
+            task, = store.list_tasks()
+            self.assertEqual(task.title, "enviará el informe")
+            self.assertEqual(store.reminders.list_reminders(), [])

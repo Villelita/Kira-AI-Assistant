@@ -1,0 +1,70 @@
+[
+  {
+    "id": "named_owner_relative_deadline",
+    "note": "Hola, equipo.\n\nIrene enviará el informe mañana.\n\nGracias.",
+    "tasks": [{"line": 3, "anchor": "informe", "owner": "Irene", "deadline": "mañana"}]
+  },
+  {
+    "id": "explicit_offset",
+    "note": "Óscar entregará el contrato el 2026-12-14T16:30:00-06:00.",
+    "tasks": [{"line": 1, "anchor": "contrato", "owner": "Óscar", "deadline": "2026-12-14T16:30:00-06:00"}]
+  },
+  {
+    "id": "two_current_commitments",
+    "note": "Ese es el acuerdo.\nMateo se encargará de validar las tarifas.\n\nLaura confirmará los turnos antes del viernes.",
+    "tasks": [
+      {"line": 2, "anchor": "tarifas", "owner": "Mateo", "deadline": null},
+      {"line": 4, "anchor": "turnos", "owner": "Laura", "deadline": "antes del viernes"}
+    ]
+  },
+  {
+    "id": "unnamed_first_person",
+    "note": "Me comprometo a revisar los comprobantes esta tarde.",
+    "tasks": [{"line": 1, "anchor": "comprobantes", "owner": null, "deadline": "esta tarde"}]
+  },
+  {
+    "id": "current_and_quoted_history",
+    "note": "> Eva enviará el resumen mañana.\n\nÁngela preparará la minuta hoy.\n\nEl lunes Paula escribió:\nPaula entregará el borrador el viernes.",
+    "tasks": [{"line": 3, "anchor": "minuta", "owner": "Ángela", "deadline": "hoy"}]
+  },
+  {
+    "id": "date_without_time_or_offset",
+    "note": "Nora actualizará el inventario el 2026-12-15.",
+    "tasks": [{"line": 1, "anchor": "inventario", "owner": "Nora", "deadline": "el 2026-12-15"}]
+  },
+  {
+    "id": "competing_deadlines",
+    "note": "Elena confirmará la sesión el 2026-12-14T09:00:00-06:00 o el 2026-12-15T09:00:00-06:00.",
+    "tasks": [{"line": 1, "anchor": "sesión", "owner": "Elena", "deadline": "2026-12-14T09:00:00-06:00 o el 2026-12-15T09:00:00-06:00"}]
+  },
+  {
+    "id": "polite_request",
+    "note": "¿Puedes enviar el recibo antes del viernes, por favor?",
+    "tasks": [{"line": 1, "anchor": "recibo", "owner": null, "deadline": "antes del viernes"}]
+  },
+  {
+    "id": "implicit_commitment",
+    "note": "Voy a comparar las cotizaciones mañana.",
+    "tasks": [{"line": 1, "anchor": "cotizaciones", "owner": null, "deadline": "mañana"}]
+  },
+  {
+    "id": "conditional_commitment",
+    "note": "Julia revisará la propuesta si llega la autorización. Por ahora queda en pausa.",
+    "tasks": []
+  },
+  {
+    "id": "completed_status",
+    "note": "Laura ya envió el comprobante. Los archivos quedaron en la carpeta.",
+    "tasks": []
+  },
+  {
+    "id": "forwarded_only",
+    "note": "Te reenvío esto para consulta.\n---------- Forwarded message ----------\nNora actualizará el inventario hoy.",
+    "tasks": []
+  },
+  {
+    "id": "empty_body",
+    "note": "\n\n",
+    "tasks": []
+  }
+]

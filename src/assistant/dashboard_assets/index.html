@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kira</title>
+  <link rel="stylesheet" href="/panel.css">
+  <script defer src="/panel.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner workspace">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span data-text="brand">Kira</span></div>
+      <div class="topbar-tools">
+        <span class="local-label"><span aria-hidden="true"></span><span data-text="local">Panel local</span></span>
+        <button id="language" class="button language" type="button" lang="en">English</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace dashboard">
+    <p id="session-notice" class="notice error" role="alert" hidden></p>
+    <div class="console-layout">
+      <section id="voice-console" class="voice-console" data-stage="idle" aria-labelledby="voice-title">
+        <header>
+          <p class="voice-label" data-text="voiceLabel">Voz local</p>
+          <h1 id="voice-title" data-text="voiceTitle">Transcripción por voz</h1>
+        </header>
+        <div class="voice-display" aria-hidden="true">
+          <span class="voice-orbit outer"></span><span class="voice-orbit middle"></span><span class="voice-orbit inner"></span>
+          <span class="voice-core"><span class="voice-wave"><i></i><i></i><i></i><i></i><i></i></span></span>
+        </div>
+        <div class="voice-copy" role="status" aria-live="polite" aria-atomic="true">
+          <p id="voice-status">En espera</p>
+          <p id="voice-caption">Graba una frase para verla en texto.</p>
+        </div>
+        <div class="voice-actions">
+          <button id="voice-action" class="button primary voice-action" type="button"><span class="icon icon-mic" aria-hidden="true"></span><span id="voice-action-label">Grabar voz</span></button>
+          <button id="voice-cancel" class="button" type="button" data-text="cancel" hidden>Cancelar</button>
+          <button id="voice-review" class="button" type="button" data-text="voiceReview" hidden>Revisar para enviar</button>
+        </div>
+      </section>
+
+      <section class="overview" aria-labelledby="overview-title">
+        <header class="overview-heading">
+          <p id="overview-date" class="overview-date"></p>
+          <h2 id="overview-title" data-text="overviewTitle">Vista general</h2>
+        </header>
+        <div class="overview-tabs" role="tablist" data-aria="overviewTabs" aria-label="Secciones de la vista general">
+          <button id="tab-home" type="button" role="tab" aria-selected="true" aria-controls="view-home" data-view="home"><span class="icon icon-summary" aria-hidden="true"></span><span data-text="overviewTab">Resumen</span></button>
+          <button id="tab-tasks" type="button" role="tab" aria-selected="false" aria-controls="view-tasks" data-view="tasks" tabindex="-1"><span class="icon icon-tasks" aria-hidden="true"></span><span data-text="tasks">Tareas</span></button>
+          <button id="tab-gmail" type="button" role="tab" aria-selected="false" aria-controls="view-gmail" data-view="gmail" tabindex="-1"><span class="icon icon-mail" aria-hidden="true"></span>Gmail</button>
+          <button id="tab-chat" type="button" role="tab" aria-selected="false" aria-controls="view-chat" data-view="chat" tabindex="-1" data-text="chatTab">Chat</button>
+        </div>
+
+        <section id="view-home" role="tabpanel" aria-labelledby="tab-home">
+          <div class="stats" aria-live="polite">
+            <div class="stat"><span class="stat-label"><span class="status-dot"></span><span data-text="open">Pendientes</span></span><strong id="count-open">—</strong></div>
+            <div class="stat"><span class="stat-label"><span class="status-dot overdue"></span><span data-text="overdue">Vencidas</span></span><strong id="count-overdue">—</strong></div>
+            <div class="stat"><span class="stat-label"><span class="status-dot completed"></span><span data-text="completed">Completadas</span></span><strong id="count-completed">—</strong></div>
+          </div>
+          <div class="card-heading summary-heading"><h3 data-text="focus">Por atender</h3>
+            <button type="button" class="button quiet" data-go="tasks"><span data-text="allTasks">Ver tareas</span><span aria-hidden="true">→</span></button></div>
+          <div id="home-tasks" class="rows" aria-live="polite"></div>
+          <button id="home-gmail" class="mail-shortcut" type="button">
+            <span class="shortcut-icon"><span class="icon icon-mail" aria-hidden="true"></span></span>
+            <span class="row-copy"><strong id="home-gmail-title" class="row-title">Abrir Gmail</strong><span id="home-gmail-detail" class="row-date">Conecta tu cuenta para listar los correos recientes.</span></span>
+            <span class="shortcut-arrow" aria-hidden="true">→</span>
+          </button>
+        </section>
+
+        <section id="view-tasks" role="tabpanel" aria-labelledby="tab-tasks" hidden>
+          <div class="pane-actions">
+            <p data-text="tasksHelp">Organiza y completa las tareas guardadas en este equipo.</p>
+            <button id="refresh-tasks" class="button" type="button" data-text="refresh">Actualizar</button>
+          </div>
+          <p id="task-notice" class="notice" role="status" hidden></p>
+          <div class="columns task-columns">
+            <section class="card" aria-labelledby="task-list-title">
+              <div class="card-heading"><h3 id="task-list-title" data-text="taskList">Lista de tareas</h3>
+                <select id="task-filter" data-aria="filterTasks" aria-label="Filtrar tareas">
+                  <option value="active" data-text="active">Activas</option>
+                  <option value="overdue" data-text="overdue">Vencidas</option>
+                  <option value="completed" data-text="completed">Completadas</option>
+                  <option value="all" data-text="all">Todas</option>
+                </select></div>
+              <div id="tasks-list" class="rows" aria-live="polite"></div>
+            </section>
+            <section class="card new-task-card" aria-labelledby="new-task-title">
+              <h3 id="new-task-title" data-text="newTask">Nueva tarea</h3>
+              <form id="task-form">
+                <label for="task-title" data-text="title">Título</label>
+                <input id="task-title" name="title" type="text" maxlength="240" required data-placeholder="titleHint" placeholder="Ej. Revisar el informe">
+                <label for="task-due" data-text="optionalDate">Fecha límite (opcional)</label>
+                <input id="task-due" name="due" type="datetime-local">
+                <button id="add-task" class="button primary" type="submit" data-text="addTask">Crear tarea</button>
+              </form>
+            </section>
+          </div>
+        </section>
+
+        <section id="view-gmail" role="tabpanel" aria-labelledby="tab-gmail" hidden>
+          <div class="pane-actions">
+            <p data-text="gmailHelp">Elige un correo para ver su resumen y las tareas sugeridas.</p>
+            <div class="actions"><button id="connect-gmail" type="button" class="button primary" data-text="connect">Conectar Gmail</button>
+              <button id="disconnect-gmail" type="button" class="button" data-text="disconnect" hidden>Desconectar</button></div>
+          </div>
+          <p id="gmail-notice" class="notice" role="status" hidden></p>
+          <div class="columns gmail-columns">
+            <section class="card" aria-labelledby="gmail-list-title">
+              <h3 id="gmail-list-title" data-text="recent">Correos recientes</h3>
+              <div id="gmail-list" class="rows" aria-live="polite"></div>
+            </section>
+            <section id="gmail-review" class="card review-card" data-aria="review" aria-label="Vista previa del correo" aria-live="polite"></section>
+          </div>
+        </section>
+        <section id="view-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
+          <div class="pane-actions">
+            <p data-text="chatHelp">La conversación se conserva en esta pestaña.</p>
+            <button id="chat-reset" type="button" class="button" data-text="chatReset" hidden>Nueva conversación</button>
+          </div>
+          <div id="chat-log" class="chat-log" role="log" data-aria="chatLog" aria-label="Conversación local" hidden></div>
+          <form id="chat-form">
+            <label for="chat-draft" data-text="chatDraft">Tu mensaje</label>
+            <textarea id="chat-draft" name="prompt" rows="4" maxlength="1500" autocomplete="off" required data-placeholder="chatPlaceholder" placeholder="Escribe tu mensaje o revisa la transcripción."></textarea>
+            <button id="chat-send" class="button primary" type="submit" data-text="chatSend" disabled>Enviar</button>
+            <p id="chat-status" class="muted" role="status"></p>
+          </form>
+        </section>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="save-dialog" aria-labelledby="confirm-title">
+    <h2 id="confirm-title" data-text="confirmSave">Guardar tarea</h2>
+    <p data-text="confirmHelp">Revisa el título y el plazo antes de guardar.</p>
+    <strong id="confirm-task"></strong>
+    <p id="confirm-date" class="muted"></p>
+    <p id="confirm-notice" class="notice error" role="alert" hidden></p>
+    <div class="actions dialog-actions">
+      <button id="cancel-save" type="button" class="button" data-text="cancel">Cancelar</button>
+      <button id="confirm-save" type="button" class="button primary" data-text="save">Guardar tarea</button>
+    </div>
+  </dialog>
+</body>
+</html>

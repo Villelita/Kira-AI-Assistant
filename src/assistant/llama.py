@@ -1,0 +1,247 @@
+"""Portable llama.cpp process and loopback streaming client."""
+
+import http.client
+import json
+import os
+import secrets
+import socket
+import subprocess
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic, sleep
+from typing import Any, Self
+
+from .chat import CONTEXT_TOKENS, Completion, InferenceError, InferenceUnavailable, Message
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+LOCAL_ROOT = PROJECT_ROOT / ".local"
+SERVER_PATH = LOCAL_ROOT / "llama.cpp" / "b13045" / "llama-server.exe"
+MODEL_PATH = LOCAL_ROOT / "models" / "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+MODEL_ALIAS = "local-assistant"
+THREADS = 6
+GENERATION_SEED = 42
+LOOPBACK = "127.0.0.1"
+
+
+def structured_prompt_byte_limit(max_tokens: int) -> int:
+    # The pinned byte-level tokenizer permits a conservative byte bound with room for special tokens.
+    return CONTEXT_TOKENS - max_tokens - 8
+
+
+def complete_structured(prompt: str, schema: dict[str, Any], max_tokens: int) -> str:
+    """Run a single Qwen ChatML prompt through the installed CPU executable."""
+    executable = SERVER_PATH.with_name("llama-completion.exe")
+    if not executable.is_file() or not MODEL_PATH.is_file():
+        raise InferenceError("Run scripts/setup-llama.ps1 to prepare the local engine and model.")
+
+    if len(prompt.encode("utf-8")) > structured_prompt_byte_limit(max_tokens):
+        raise InferenceError("The input exceeds the local model context budget. Use a shorter excerpt.")
+
+    with TemporaryDirectory(prefix="assistant-prompt-") as directory:
+        prompt_path = Path(directory) / "prompt.txt"
+        schema_path = Path(directory) / "schema.json"
+        prompt_path.write_bytes(prompt.encode("utf-8"))
+        schema_path.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+        environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("LLAMA_")}
+        try:
+            result = subprocess.run(
+                [
+                    str(executable), "--model", str(MODEL_PATH), "--file", str(prompt_path),
+                    "--json-schema-file", str(schema_path), "--n-predict", str(max_tokens),
+                    "--ctx-size", str(CONTEXT_TOKENS), "--threads", str(THREADS),
+                    "--threads-batch", str(THREADS), "--n-gpu-layers", "0",
+                    "--temp", "0", "--seed", str(GENERATION_SEED), "--no-display-prompt",
+                    "--no-conversation", "--no-escape", "--no-context-shift",
+                ],
+                cwd=executable.parent, env=environment, capture_output=True, stdin=subprocess.DEVNULL,
+                timeout=45, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise InferenceError("The local model timed out.") from error
+    if result.returncode:
+        raise InferenceError(f"The local model exited with status {result.returncode}.")
+    try:
+        return result.stdout.decode("utf-8").strip().removesuffix("[end of text]").strip()
+    except UnicodeDecodeError as error:
+        raise InferenceError("The local model returned invalid UTF-8.") from error
+
+
+def _free_port() -> int:
+    with socket.socket() as listener:
+        listener.bind((LOOPBACK, 0))
+        return listener.getsockname()[1]
+
+
+def _json_object(payload: bytes) -> dict[str, Any]:
+    try:
+        value = json.loads(payload)
+    except (ValueError, UnicodeError) as error:
+        raise InferenceError("The local engine sent invalid JSON.") from error
+    if not isinstance(value, dict) or "error" in value:
+        raise InferenceError("The local engine sent an error or an unexpected response.")
+    return value
+
+
+def _stream_events(response: http.client.HTTPResponse) -> Iterator[bytes]:
+    data: list[bytes] = []
+    for line in response:
+        line = line.rstrip(b"\r\n")
+        if line.startswith(b"data:"):
+            data.append(line[5:].removeprefix(b" "))
+        elif not line and data:
+            yield b"\n".join(data)
+            data.clear()
+
+
+class LlamaServer(AbstractContextManager["LlamaServer"]):
+    def __init__(self, model_path: Path, alias: str, options: tuple[str, ...], setup_hint: str) -> None:
+        self.model_path = model_path
+        self.alias = alias
+        self.options = options
+        self.setup_hint = setup_hint
+        self.process: subprocess.Popen[bytes] | None = None
+        self._port = 0
+        self._key = secrets.token_urlsafe(32)
+
+    def __enter__(self) -> Self:
+        if not SERVER_PATH.is_file() or not self.model_path.is_file():
+            raise InferenceUnavailable(self.setup_hint)
+        self._port = _free_port()
+        child_env = {
+            key: value for key, value in os.environ.items() if not key.upper().startswith("LLAMA_")
+        }
+        child_env["LLAMA_API_KEY"] = self._key
+        try:
+            self.process = subprocess.Popen(
+                [
+                    str(SERVER_PATH), "--model", str(self.model_path), "--alias", self.alias,
+                    "--host", LOOPBACK, "--port", str(self._port),
+                    "--parallel", "1",
+                    "--threads", str(THREADS), "--threads-batch", str(THREADS),
+                    "--n-gpu-layers", "0", "--no-context-shift", "--no-cache-prompt",
+                    "--no-webui", "--no-agent", *self.options,
+                ],
+                cwd=SERVER_PATH.parent,
+                env=child_env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except OSError as error:
+            raise InferenceError(f"Could not launch llama-server: {error}") from error
+
+        try:
+            self._wait_until_ready()
+        except BaseException:
+            self._stop()
+            raise
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._stop()
+
+    def _wait_until_ready(self) -> None:
+        assert self.process is not None
+        deadline = monotonic() + 120
+        while monotonic() < deadline:
+            if self.process.poll() is not None:
+                raise InferenceError(f"llama-server exited during startup ({self.process.returncode}).")
+            try:
+                with self._request("/health", timeout=0.5) as response:
+                    response.read()
+                with self._request("/v1/models", timeout=1) as response:
+                    models = _json_object(response.read()).get("data", [])
+                if any(model.get("id") == self.alias for model in models):
+                    return
+            except InferenceError:
+                pass
+            sleep(0.1)
+        raise InferenceError("The local model was not ready within 120 seconds.")
+
+    def _stop(self) -> None:
+        if self.process is None or self.process.poll() is not None:
+            return
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+
+    @contextmanager
+    def _request(
+        self, path: str, payload: dict[str, Any] | None = None, *, timeout: float = 60
+    ) -> Iterator[http.client.HTTPResponse]:
+        connection = http.client.HTTPConnection(LOOPBACK, self._port, timeout=timeout)
+        headers = {"Authorization": f"Bearer {self._key}"}
+        method = "GET" if payload is None else "POST"
+        body = None
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        try:
+            connection.request(method, path, body, headers)
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise InferenceError(f"The local engine returned HTTP {response.status}.")
+                yield response
+        except (OSError, http.client.HTTPException) as error:
+            raise InferenceError("The connection to the local engine failed or timed out.") from error
+        finally:
+            connection.close()
+
+
+class LocalLlama(LlamaServer):
+    def __init__(self) -> None:
+        super().__init__(
+            MODEL_PATH, MODEL_ALIAS, ("--ctx-size", str(CONTEXT_TOKENS)),
+            "Run scripts/setup-llama.ps1 to prepare the local engine and model.",
+        )
+
+    def count_tokens(self, messages: list[Message]) -> int:
+        payload = {"model": self.alias, "messages": messages}
+        with self._request("/v1/chat/completions/input_tokens", payload) as response:
+            count = _json_object(response.read()).get("input_tokens")
+        if type(count) is not int or count < 1:
+            raise InferenceError("The local engine did not return a valid token count.")
+        return count
+
+    def complete(
+        self, messages: list[Message], max_tokens: int, emit: Callable[[str], None]
+    ) -> Completion:
+        payload = {
+            "model": self.alias,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": 0.0,
+            "seed": GENERATION_SEED,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        pieces: list[str] = []
+        tokens = None
+        with self._request("/v1/chat/completions", payload) as response:
+            for event in _stream_events(response):
+                if event == b"[DONE]":
+                    text = "".join(pieces)
+                    if not text.strip():
+                        raise InferenceError("The local model returned an empty answer.")
+                    return Completion(text, tokens)
+                data = _json_object(event)
+                try:
+                    choices = data.get("choices") or []
+                    fragment = choices[0]["delta"].get("content") if choices else None
+                    usage = data.get("usage") or {}
+                    token_count = usage.get("completion_tokens")
+                except (AttributeError, IndexError, KeyError, TypeError) as error:
+                    raise InferenceError("The local engine sent an invalid stream event.") from error
+                if type(token_count) is int and token_count > 0:
+                    tokens = token_count
+                if isinstance(fragment, str) and fragment:
+                    pieces.append(fragment)
+                    emit(fragment)
+        raise InferenceError("The response stream ended before the answer was complete.")

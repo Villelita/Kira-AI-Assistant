@@ -1,0 +1,74 @@
+# Hardware assessment
+
+Measured on December 7, 2026, in the project workspace on the owner's Windows laptop. Free memory and disk values are point-in-time observations.
+
+## Measured hardware
+
+| Item | Observation | Evidence |
+| --- | --- | --- |
+| OS | Windows 11 x64, version 26H2, build 26300.9974 | Windows version registry and runtime architecture |
+| CPU | Intel Core i5-12500H, 12 physical cores and 16 logical processors | Processor registry name, `GetLogicalProcessorInformationEx`, and .NET processor count |
+| RAM | 31.71 GiB visible to Windows, with 15.72 GiB available in the sample | `GlobalMemoryStatusEx`. The owner reported 32 GB installed. |
+| Primary volume | 39.61 GiB free of 475.97 GiB on `C:` | .NET `DriveInfo` |
+| GPU | NVIDIA GeForce RTX 3050 Laptop GPU, 4096 MiB VRAM, compute capability 8.6, WDDM | `nvidia-smi` device query |
+| GPU memory sample | 2236 MiB free with the display active | `nvidia-smi` memory query |
+| NVIDIA driver | 621.14, maximum reported CUDA version 13.5 | `nvidia-smi` and `cuDriverGetVersion` |
+
+## Phase 0 toolchain and compatibility
+
+| Tool or dependency | Observation |
+| --- | --- |
+| PowerShell | 7.7.0 |
+| Git | 2.56.1 for Windows. The folder was empty and outside a Git repository at intake. |
+| VS Code | 1.149.0 x64, with Python, Pylance, and OpenAI extensions listed. |
+| `uv` | 0.13.7. The interpreter inventory succeeded with cache and downloads disabled. |
+| CPython | `uv` found an x64 CPython 3.15.2 interpreter. Its direct executable ran successfully. `python` on the session `PATH` resolved to the WindowsApps alias and failed. CPython 3.12 did not appear in the inventory. |
+| Python packages | `pip` 26.2.2 was present in the inspected interpreter. NumPy, Pandas, SciPy, scikit-learn, torch, Transformers, pytest, FastAPI, and MLflow were absent from its inspected package metadata. |
+| SQLite | The installed interpreter's standard-library binding used SQLite 3.53.1 and successfully queried an in-memory database. |
+| CUDA Toolkit | `nvcc` and CUDA Toolkit environment variables were not found. The default Toolkit location did not show an installation. |
+| Other commands | Docker, Ollama, `llama-cli`, Conda, and FFmpeg were absent from the current `PATH`. |
+
+Some Windows management queries were unavailable in the shell context. Win32 APIs, registry queries, and .NET supplied the reported hardware checks. Command discovery and package inventory describe the inspected environment.
+
+### CUDA verification
+
+A process loaded the NVIDIA driver, initialized CUDA, and enumerated one device. It acquired a context, allocated 4096 bytes on the device, verified a host-to-device-to-host copy, and released its resources. This establishes device access and basic driver memory operations. Kernel execution, PyTorch GPU compatibility, and model capacity require further measurements. `nvidia-smi` reports the maximum CUDA version the driver supports. [NVIDIA driver and toolkit matrix](https://docs.nvidia.com/datacenter/tesla/drivers/latest/cuda-toolkit-driver-and-architecture-matrix.html)
+
+## Implications for the design
+
+- Use CPU for the first NumPy training experiment. A CPython 3.12 Windows x64 NumPy wheel is published and was installed for the Phase 1 experiment. [NumPy distributions](https://pypi.org/project/numpy/#files)
+- Start inference measurements with a multilingual instruct model in the 1–3 billion parameter range, 4-bit quantization, a bounded context, and one request at a time. Compare CPU and partial GPU offload. Track peak RAM and VRAM, time to first token, throughput, and model quality on representative Spanish prompts. Budget memory for the model, attention cache, runtime buffers, and the active desktop. [llama.cpp](https://github.com/ggml-org/llama.cpp)
+- Verify Python, the Windows wheel, and compute capability 8.6 before selecting a PyTorch GPU build. Confirm CUDA can execute a tensor operation and record the actual package and CUDA runtime versions. Evaluate a Toolkit only if a selected workflow requires local compilation. [PyTorch installation selector](https://pytorch.org/get-started/locally/)
+- Budget disk for models, caches, dependencies, and experiment artifacts together. Test voice stages separately and then with inference running. Measure resource contention before enabling concurrency.
+
+## Verified Phase 1 research environment
+
+The approved XOR environment uses CPython 3.12.16 x64 in `.uv-python`, a project virtual environment in `.venv`, and NumPy 2.5.5 from PyPI locked in `uv.lock`. The installation used `uv` without adding an executable to the user binary directory or registering Python in Windows. The CPU experiment and its five automated tests ran successfully from the locked environment. [XOR experiment report](../research/experiments/XOR.md)
+
+## Phase 1 text runtime preflight
+
+The laptop reports AVX2 support and the project interpreter includes SQLite 3.53.1. The system drive had 39.35 GiB free before preparing the engine and model. The 4096 MiB GPU had 2171 MiB free at the time of the check. The verified portable `llama-server` b13045 runs from `.local` under Windows x64 and passed a CPU conversation smoke test. [Local text design](ARCHITECTURE.md#phase-1-local-text)
+
+With the selected Qwen model, the CPU server reached readiness in 1.0865 seconds and peaked at 1,694.7 MiB of resident memory in the measured run. Across six short Spanish requests, the median time to first visible text was 0.924 seconds. [Evaluation method and results](TEXT_ASSISTANT_EVALUATION.md)
+
+## Phase 2 embedding preflight
+
+The system drive had 37.94 GiB free during the check. The installed `llama.cpp` b13045 reports support for embeddings and last-token pooling. The official candidate weighs 639 MB. A 1,024-dimensional float32 vector occupies 4,096 bytes before database overhead. [Official Qwen embedding model](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF)
+
+A standard-library probe unpacked and scored synthetic vectors already resident as byte strings. Median times across five scans were 25.63 ms for 1,000 vectors and 288.27 ms for 10,000 vectors. The larger scan reused the same bank of 1,000 synthetic vectors ten times. These observations cover unpacking and dot products in memory. Encoder latency, SQLite reads, and end-to-end search latency still need measurement. [Semantic retrieval proposal](ARCHITECTURE.md#phase-2-semantic-retrieval-proposal)
+
+The official Q8_0 model was downloaded to `.local/models/Qwen3-Embedding-0.6B-Q8_0.gguf`. The file is 639,150,592 bytes and its SHA-256 matches the published value `06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439`. The installed `llama.cpp` loaded the file on CPU using last-token pooling. Its local embeddings endpoint returned two finite, L2-normalized vectors of 1,024 dimensions from synthetic Spanish inputs. [Official file and checksum](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/blob/main/Qwen3-Embedding-0.6B-Q8_0.gguf)
+
+The integrated encoder started in 1.4787 seconds including checksum verification and peaked at 1,430.9 MiB of working-set memory. Median query encoding was 226.017 ms across the 12 original questions and 236.359 ms across the eight additional questions. The exact SQLite vector scan and ranking took a median of 1.396 ms and 2.032 ms respectively. [Semantic retrieval measurements](SEMANTIC_RETRIEVAL_EVALUATION.md)
+
+## Phase 3 commitment extraction
+
+The extracted portable package also contains `llama-completion` b13045. The commitment preview runs it directly on CPU with the existing model. The evaluation session could not connect to the chat server on loopback. Direct inference completed all 18 synthetic held-out notes with a median elapsed time of 4.9066 seconds per note, including native startup. [Commitment extraction evaluation](COMMITMENT_EXTRACTION_EVALUATION.md)
+
+## Phase 3 email classification
+
+The existing research environment ran the TF-IDF and logistic-regression experiment on CPU with CPython 3.12.16, scikit-learn 1.9.1, SciPy 1.18.1, and NumPy 2.5.5. A one-thread run fit 42 short synthetic emails in 17.7 ms. The CLI rules run on the standard library. [Email classification evaluation](MAIL_CLASSIFICATION_EVALUATION.md)
+
+## Phase 4 local speech transcription
+
+Portable Windows x64 `whisper.cpp` b5907 transcribed the public evaluation inputs on the Intel Core i5-12500H with six CPU threads. The multilingual Whisper `base` file is 147,951,465 bytes, and the verified engine archive is 9,168,428 bytes. Four transcription requests took 2.08–6.38 seconds each, including native process startup and model load. Measure memory and simultaneous load with `llama.cpp` before enabling conversational voice. [Local speech evaluation](VOICE_EVALUATION.md)

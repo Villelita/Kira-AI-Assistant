@@ -1,0 +1,81 @@
+[
+  {
+    "id": "renewal_rescheduled",
+    "subject": "Firma de la renovación",
+    "body": "El plan de renovación tenía la firma el martes.\n\nLa recepción recibió los planos.\n\nEl equipo habilitó el canal interno.\n\nCorrección: la firma de renovación queda para el viernes a las 16:00.\n\n¿Puedes confirmar la sala antes del jueves?",
+    "key_details": [[7, 7], [9, 9]],
+    "revisions": [[1, 7]]
+  },
+  {
+    "id": "funding_approval",
+    "subject": "Presupuesto de difusión",
+    "body": "Se aprobó el nuevo presupuesto de difusión.\n\nLa partida cubre transporte y materiales.\n\n¿Puedes enviar la confirmación mañana?\n\nEl comité dejó constancia de las observaciones.",
+    "key_details": [[1, 1], [3, 3], [5, 5]]
+  },
+  {
+    "id": "previous_thread",
+    "subject": "Cupo de la sesión",
+    "body": "La sesión actual se añadió al calendario.\n\n¿Puedes confirmar tu asistencia el viernes?\n\n> La sesión anterior será el lunes.\n> Trae una autorización previa.\n-----Mensaje original-----\nEl lunes ya se había confirmado.",
+    "key_details": [[3, 3]],
+    "excluded_lines": [5, 6, 7, 8]
+  },
+  {
+    "id": "wrapped_condition",
+    "subject": "Calendario del taller",
+    "body": "Se aprobó el calendario del taller\ncon la condición de mantener una sala accesible.\n\nLa minuta se guardó en la carpeta documental.\n\n¿Puedes compartir el enlace antes del jueves?",
+    "key_details": [[1, 2], [6, 6]]
+  },
+  {
+    "id": "elevator_cancellation",
+    "subject": "Prueba del elevador",
+    "body": "La prueba del elevador se reservó para el miércoles.\n\nEl personal ya archivó los recibos.\n\nLa orden de compra quedó en revisión.\n\nLa prueba del elevador se cancela por mantenimiento.",
+    "key_details": [[7, 7]],
+    "revisions": [[1, 7]]
+  },
+  {
+    "id": "competing_dates",
+    "subject": "Inspección del almacén",
+    "body": "La inspección del almacén será el lunes a las 10:00.\n\nQuedan dos gafetes en la recepción.\n\nLa inspección del almacén figura para el jueves a las 12:00.\n\n¿Puedes confirmar la hora definitiva?",
+    "key_details": [[1, 1], [5, 5], [7, 7]],
+    "competing_dates": [[1, 5]]
+  },
+  {
+    "id": "repeated_approval",
+    "subject": "Baterías para el laboratorio",
+    "body": "Hola, equipo.\n\nSe autorizó la compra de baterías para el laboratorio.\n\nSe autorizó la compra de baterías para el laboratorio.\n\nEl almacén conserva el formato anterior.\n\nPor favor, revisa el pedido mañana.",
+    "key_details": [[3, 3], [9, 9]],
+    "excluded_lines": [1, 5]
+  },
+  {
+    "id": "short_notice",
+    "subject": "Disponibilidad de formularios",
+    "body": "Los formularios de admisión ya están en recepción.\n\nGracias.",
+    "key_details": [[1, 1]],
+    "excluded_lines": [3]
+  },
+  {
+    "id": "implicit_highlights",
+    "subject": "Registro general",
+    "body": "El regulador concedió una prórroga para el registro.\n\nLa vigencia de la póliza termina a fin de mes.\n\nEl registro general mencionó dos criterios para el cambio.\n\nEl registro general enumera una lista de expedientes.\n\nEl registro general seguirá disponible en el repositorio.",
+    "key_details": [[1, 1], [3, 3]]
+  },
+  {
+    "id": "separate_schedules",
+    "subject": "Agenda semanal",
+    "body": "La recolección de residuos inicia el lunes a las 08:00.\n\nLa bóveda abre el viernes a las 11:00.\n\nLa programación de visitas sigue disponible.",
+    "key_details": [[1, 1], [3, 3]]
+  },
+  {
+    "id": "iso_time_change",
+    "subject": "Cita de calibración",
+    "body": "La calibración quedó agendada para 2027-02-04T09:30:00-06:00.\n\nEl proveedor confirmó los materiales de oficina.\n\nEl acceso al edificio se registró por adelantado.\n\nRectificación: la calibración será el 2027-02-04T15:30:00-06:00.",
+    "key_details": [[7, 7]],
+    "revisions": [[1, 7]]
+  },
+  {
+    "id": "wrapped_bullet",
+    "subject": "Instrucciones para la visita técnica",
+    "body": "La sala quedó equipada desde ayer.\n\n- Usa la puerta lateral.\n- ¿Puedes confirmar el número de participantes\n  antes del martes?\n- El estacionamiento tiene dos espacios.",
+    "key_details": [[3, 3], [4, 5]]
+  }
+]

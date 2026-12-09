@@ -1,0 +1,6 @@
+/.uv-cache/
+/.uv-python/
+/.venv/
+/.local/
+__pycache__/
+*.py[cod]

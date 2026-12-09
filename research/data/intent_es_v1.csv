@@ -1,0 +1,185 @@
+text,intent,family,split
+"Explícame la diferencia entre RAM y VRAM.",general_chat,chat_concepts,train
+"¿Qué representa la frecuencia de un procesador?",general_chat,chat_concepts,train
+"Dime con palabras sencillas qué es una caché.",general_chat,chat_concepts,train
+"Cuál es el papel de un sistema operativo",general_chat,chat_concepts,train
+"Ayúdame a entender por qué se calienta una computadora.",general_chat,chat_concepts,train
+"Dame ideas para el nombre de una cafetería ficticia.",general_chat,chat_brainstorm,train
+"Sugiere tres temas para una feria de ciencias escolar.",general_chat,chat_brainstorm,train
+"Qué juegos sencillos podríamos inventar para una reunión",general_chat,chat_brainstorm,train
+"Se me acabaron las ideas para un dibujo; dame una pista.",general_chat,chat_brainstorm,train
+"Quiero imaginar un personaje que viva en un faro. ¿Cómo podría ser?",general_chat,chat_brainstorm,train
+"Reescribe la frase «llego al rato» en un tono formal.",general_chat,chat_revision,train
+"Corrige la ortografía de «ayer fui al sentro».",general_chat,chat_revision,train
+"¿De qué otra manera puedo decir que me dio gusto verte?",general_chat,chat_revision,train
+"Reduce a una oración este saludo: hola, qué tal, espero que todo vaya bien.",general_chat,chat_revision,train
+"Haz más amable la expresión «manda esto ya».",general_chat,chat_revision,train
+"Compara un lápiz y una pluma para tomar apuntes.",general_chat,chat_compare,train
+"¿En qué se distinguen una novela y un cuento?",general_chat,chat_compare,train
+"Entre caminar y usar bicicleta, ¿cuál exige menos espacio para estacionarse?",general_chat,chat_compare,train
+"Cuenta las ventajas de una mochila frente a una bolsa de mano.",general_chat,chat_compare,train
+"Ayúdame a elegir entre cartón y madera para una maqueta.",general_chat,chat_compare,train
+"Enséñame un método para practicar mejor la pronunciación.",general_chat,chat_tutoring,train
+"¿Cómo puedo aprender a reconocer las notas musicales?",general_chat,chat_tutoring,train
+"Propón un ejercicio corto para entender la perspectiva al dibujar.",general_chat,chat_tutoring,train
+"Necesito un ejemplo sencillo de una metáfora.",general_chat,chat_tutoring,train
+"Muéstrame los pasos para hacer una figura básica de origami.",general_chat,chat_tutoring,train
+"¿Qué opinas de empezar una presentación con una pregunta?",general_chat,chat_feedback,validation
+"Dime si suena natural decir «nos vemos por la tarde».",general_chat,chat_feedback,validation
+"¿Te parece claro este título: un mapa de mis ideas?",general_chat,chat_feedback,validation
+"Quiero retroalimentación sobre la idea de un club de lectura.",general_chat,chat_feedback,validation
+"¿Cómo harías más interesante una exposición sobre aves?",general_chat,chat_feedback,validation
+"Si tengo 18 canicas y reparto la mitad, ¿cuántas me quedan?",general_chat,chat_calculations,test
+"Cuánto da multiplicar 7 por 9",general_chat,chat_calculations,test
+"Calcula qué porcentaje representan 15 de 60.",general_chat,chat_calculations,test
+"Ayúdame a convertir dos horas y media a minutos.",general_chat,chat_calculations,test
+"¿Cuántos vasos de un cuarto de litro llenan una jarra de dos litros?",general_chat,chat_calculations,test
+"¿Cómo dividirías una tarde de estudio en bloques?",general_chat,chat_planning,test
+"Dame una estrategia para preparar una maleta pequeña.",general_chat,chat_planning,test
+"Quiero reducir el ruido de mi escritorio; ¿por dónde empiezo?",general_chat,chat_planning,test
+"Sugiere una forma de distribuir las tareas de un equipo nuevo.",general_chat,chat_planning,test
+"Arma una lista de cosas por considerar antes de pintar una habitación.",general_chat,chat_planning,test
+"¿Qué fecha aparece en el acta del taller?",document_question,doc_workshop,train
+"Según las notas del curso, ¿en qué sala es la práctica?",document_question,doc_workshop,train
+"Busca en el temario la hora de la primera sesión.",document_question,doc_workshop,train
+"De lo que dice la convocatoria, dime si hay que llevar laptop.",document_question,doc_workshop,train
+"Cuál es el cupo del taller que menciona el archivo",document_question,doc_workshop,train
+"Consulta el informe de gastos y dime el total del mes.",document_question,doc_budget,train
+"¿Qué cantidad asigna el presupuesto a mensajería?",document_question,doc_budget,train
+"Saca del archivo de finanzas el monto para capacitación.",document_question,doc_budget,train
+"En el reporte de costos, ¿cuál es la cifra de transporte?",document_question,doc_budget,train
+"Necesito la página del documento donde aparece el presupuesto aprobado.",document_question,doc_budget,train
+"Revisa el manual y dime cómo solicitar equipo prestado.",document_question,doc_handbook,train
+"¿Cuál es el plazo para devolver el material según la guía?",document_question,doc_handbook,train
+"Encuentra en el reglamento qué días abre el laboratorio.",document_question,doc_handbook,train
+"El instructivo del laboratorio, ¿qué dice sobre el registro de visitantes?",document_question,doc_handbook,train
+"Extrae de la política interna quién autoriza la salida de equipos.",document_question,doc_handbook,train
+"¿Dónde ubica la lista de inventario las extensiones?",document_question,doc_inventory,train
+"Confirma a partir del catálogo cuántos proyectores están disponibles.",document_question,doc_inventory,train
+"Busca el identificador ZK-41 en la relación de materiales.",document_question,doc_inventory,train
+"Dime qué mobiliario aparece en la hoja de inventario del salón.",document_question,doc_inventory,train
+"Según el documento de existencias, ¿queda alguna caja de etiquetas?",document_question,doc_inventory,train
+"Localiza el nombre del responsable en la minuta de la junta.",document_question,doc_meeting,train
+"¿Qué acuerdo quedó anotado en el acta del comité?",document_question,doc_meeting,train
+"Consulta las notas de la reunión y señala quién presenta el informe.",document_question,doc_meeting,train
+"Encuentra en el resumen de la junta la fecha del próximo encuentro.",document_question,doc_meeting,train
+"¿La minuta dice si se aprobó la propuesta de horarios?",document_question,doc_meeting,train
+"En el itinerario adjunto, ¿qué terminal corresponde al regreso?",document_question,doc_travel,validation
+"Lee la hoja de viaje y dime cuándo comienza el traslado.",document_question,doc_travel,validation
+"Ubica el número de reserva entre los archivos del recorrido.",document_question,doc_travel,validation
+"¿Qué hotel está indicado en el plan de viaje?",document_question,doc_travel,validation
+"Según el PDF del trayecto, ¿hay una conexión en el camino?",document_question,doc_travel,validation
+"¿Cuánto dura la vigencia según el contrato firmado?",document_question,doc_contracts,test
+"Muestra dónde dice el convenio cuándo termina el plazo.",document_question,doc_contracts,test
+"En los archivos de contratos, localiza el identificador QV-302.",document_question,doc_contracts,test
+"Lee el acuerdo y dime cuál de las dos partes firma primero.",document_question,doc_contracts,test
+"Quiero el fragmento del documento que habla de renovar la vigencia.",document_question,doc_contracts,test
+"Busca en la guía de respaldo con qué frecuencia se copian los archivos.",document_question,doc_procedures,test
+"¿Cuál es el primer paso que indica el procedimiento de revisión?",document_question,doc_procedures,test
+"De acuerdo con el instructivo de arranque, ¿en qué momento enciendo el equipo?",document_question,doc_procedures,test
+"Ubica la sección que indica cómo devolver un préstamo.",document_question,doc_procedures,test
+"Revisa los documentos del proceso y resume lo que ocurre tras la inspección.",document_question,doc_procedures,test
+"Acuérdate de que mi zona horaria habitual es Ciudad de México.",save_memory,memory_timezone,train
+"Guarda que trabajo con la hora de Bogotá.",save_memory,memory_timezone,train
+"Anota como preferencia permanente que uso la hora de Monterrey.",save_memory,memory_timezone,train
+"Ten presente para futuros chats que mi reloj va con la hora de Lima.",save_memory,memory_timezone,train
+"Quiero que conserves mi zona horaria, UTC menos cinco.",save_memory,memory_timezone,train
+"Recuerda que prefiero las fechas con el formato año mes día.",save_memory,memory_format,train
+"Deja guardado que me gustan los reportes en viñetas.",save_memory,memory_format,train
+"Guarda mi estilo favorito para tablas: columnas cortas.",save_memory,memory_format,train
+"Quiero que tengas presente que prefiero ver la hora en formato de 24 horas.",save_memory,memory_format,train
+"Registra para otra conversación que uso el separador decimal coma.",save_memory,memory_format,train
+"Para futuras conversaciones, recuerda que prefiero el español.",save_memory,memory_language,train
+"Anota que me gusta recibir traducciones al portugués.",save_memory,memory_language,train
+"Guarda el dato de que leo en inglés y respondo en español.",save_memory,memory_language,train
+"Deja en tu memoria que prefiero explicaciones bilingües.",save_memory,memory_language,train
+"Quiero que recuerdes mi preferencia de idioma: francés.",save_memory,memory_language,train
+"Guarda que mi sede habitual es la oficina del norte.",save_memory,memory_office,train
+"Que quede anotado para después que atiendo en el edificio B.",save_memory,memory_office,train
+"Acuérdate de que normalmente paso el día en la sala Azul.",save_memory,memory_office,train
+"Pon en mi memoria que mi escritorio es el 27.",save_memory,memory_office,train
+"De ahora en adelante ten presente que trabajo desde la oficina central.",save_memory,memory_office,train
+"Recuerda para otra ocasión que prefiero avisos breves.",save_memory,memory_notifications,train
+"Registra que no me gustan las notificaciones con emojis.",save_memory,memory_notifications,train
+"Quiero guardar mi preferencia por avisos en texto plano.",save_memory,memory_notifications,train
+"Anota que me acomodan los resúmenes semanales en vez de avisos individuales.",save_memory,memory_notifications,train
+"Conserva que prefiero los mensajes sin sonido como dato para el futuro.",save_memory,memory_notifications,train
+"Acuérdate de que prefiero medidas en centímetros.",save_memory,memory_units,validation
+"Guarda mi preferencia por el sistema métrico.",save_memory,memory_units,validation
+"Para próximos chats anota que uso grados Celsius.",save_memory,memory_units,validation
+"Déjalo registrado: me resulta más cómodo leer las distancias en kilómetros.",save_memory,memory_units,validation
+"Quiero que tengas presente que peso los ingredientes en gramos.",save_memory,memory_units,validation
+"Ten presente para después que me gusta el café descafeinado.",save_memory,memory_diet,test
+"Anota en mis preferencias que suelo pedir té sin azúcar.",save_memory,memory_diet,test
+"Guarda como dato mío que me gustan las comidas picantes.",save_memory,memory_diet,test
+"Recuerda que mi fruta favorita es la pera.",save_memory,memory_diet,test
+"En futuras conversaciones considera que prefiero recetas vegetarianas.",save_memory,memory_diet,test
+"Deja en memoria que uso el tema oscuro en el editor.",save_memory,memory_workspace,test
+"Quiero que guardes que mi carpeta de trabajo se llama Cuaderno.",save_memory,memory_workspace,test
+"Registra mi preferencia por nombres de archivo en minúsculas.",save_memory,memory_workspace,test
+"Acuérdate para otra sesión de que escribo con teclado en español.",save_memory,memory_workspace,test
+"Que conste en mi perfil que prefiero usar la terminal integrada.",save_memory,memory_workspace,test
+"Avísame el jueves que revise los gastos.",create_reminder,reminder_expenses,train
+"Recuérdame esta tarde que capture los recibos.",create_reminder,reminder_expenses,train
+"Programa un aviso para conciliar la tarjeta el lunes a las nueve.",create_reminder,reminder_expenses,train
+"Pon un recordatorio para revisar los viáticos el viernes.",create_reminder,reminder_expenses,train
+"Quiero que mañana me recuerdes descargar el reporte de gastos.",create_reminder,reminder_expenses,train
+"Cada viernes a las seis, recuérdame hacer la copia de seguridad.",create_reminder,reminder_backup,train
+"Ponme una alerta el domingo para guardar los archivos en el disco externo.",create_reminder,reminder_backup,train
+"Avísame en media hora que revise si terminó el respaldo.",create_reminder,reminder_backup,train
+"Crea un recordatorio para respaldar las fotos mañana.",create_reminder,reminder_backup,train
+"Haz que me llegue un aviso para comprobar la copia, el martes por la noche.",create_reminder,reminder_backup,train
+"Recuerdame salir a caminar hoy a las cinco",create_reminder,reminder_walk,train
+"Pon un aviso para mi paseo del sábado al mediodía.",create_reminder,reminder_walk,train
+"En veinte minutos avísame que es hora de salir a dar una vuelta.",create_reminder,reminder_walk,train
+"Programa un recordatorio diario para ir al parque a las ocho.",create_reminder,reminder_walk,train
+"El próximo miércoles mándame un aviso para salir a caminar.",create_reminder,reminder_walk,train
+"Ponme un recordatorio para leer otro capítulo esta noche.",create_reminder,reminder_reading,train
+"Recuérdame el domingo que regrese el libro a la biblioteca.",create_reminder,reminder_reading,train
+"Avísame a las diez para leer durante quince minutos.",create_reminder,reminder_reading,train
+"Quiero una alerta cada lunes para avanzar con mi lectura.",create_reminder,reminder_reading,train
+"Mañana temprano recuérdame que lleve el libro en la mochila.",create_reminder,reminder_reading,train
+"Avísame el martes que entregue la maqueta.",create_reminder,reminder_delivery,train
+"Agenda un recordatorio para enviar el borrador el jueves a las tres.",create_reminder,reminder_delivery,train
+"Recuérdame en una hora que deje el paquete en recepción.",create_reminder,reminder_delivery,train
+"Pon una alarma el viernes para entregar las llaves.",create_reminder,reminder_delivery,train
+"Al mediodía quiero un aviso para llevar el folleto a la imprenta.",create_reminder,reminder_delivery,train
+"Al rato recuérdame llamar a mi amiga.",create_reminder,reminder_call,validation
+"Ponme una alerta a las 18:30 para marcarle a Dani.",create_reminder,reminder_call,validation
+"Avísame el sábado por la mañana que llame al taller.",create_reminder,reminder_call,validation
+"El miércoles quiero un aviso para hacer la llamada de seguimiento.",create_reminder,reminder_call,validation
+"Programa un recordatorio mañana a las doce para hablar con el proveedor.",create_reminder,reminder_call,validation
+"Que no se me pase pagar la luz el viernes: ponme una alerta.",create_reminder,reminder_bills,test
+"Avísame mañana que vence la mensualidad del internet.",create_reminder,reminder_bills,test
+"El día quince recuérdame revisar si ya llegó el recibo del agua.",create_reminder,reminder_bills,test
+"Crea un recordatorio el primer lunes del mes para cubrir la renta.",create_reminder,reminder_bills,test
+"Quiero que me llegue una notificación el miércoles para revisar el saldo de la factura.",create_reminder,reminder_bills,test
+"El jueves por la noche, avísame que saque la basura.",create_reminder,reminder_household,test
+"Recuerdame en diez minutos apagar el horno",create_reminder,reminder_household,test
+"Pon un aviso cada sábado para regar las plantas.",create_reminder,reminder_household,test
+"El lunes a las siete quiero una alerta para tender la ropa.",create_reminder,reminder_household,test
+"Programa un recordatorio a las cinco para recoger las macetas.",create_reminder,reminder_household,test
+"Lo del jueves.",unknown,unknown_fragments,validation
+"Formato ISO.",unknown,unknown_fragments,validation
+"Más tarde, por favor.",unknown,unknown_fragments,validation
+"El asunto de las copias, ya sabes.",unknown,unknown_fragments,validation
+"Baja el volumen de la laptop.",unknown,unknown_device,validation
+"Apaga la pantalla ahora.",unknown,unknown_device,validation
+"Enciende el Bluetooth de la computadora.",unknown,unknown_device,validation
+"Cambia el brillo del monitor a la mitad.",unknown,unknown_device,validation
+"Acuérdate de que uso grados Celsius y recuérdame comprar un termómetro mañana.",unknown,unknown_combo_record,validation
+"Guarda mi té favorito y pon un aviso para comprarlo el sábado.",unknown,unknown_combo_record,validation
+"Anota que prefiero el tema oscuro y prográmame una alerta para cambiarlo.",unknown,unknown_combo_record,validation
+"Registra que trabajo desde casa y avísame el lunes sobre el horario.",unknown,unknown_combo_record,validation
+"Muéstrame todo lo que recuerdas de mí.",unknown,unknown_memory_management,test
+"Borra la preferencia que guardaste sobre etiquetas.",unknown,unknown_memory_management,test
+"¿Qué color guardé como favorito?",unknown,unknown_memory_management,test
+"Dime qué formato de fecha tienes en mi memoria.",unknown,unknown_memory_management,test
+"Envía ahora un correo al equipo con el asunto Seguimiento.",unknown,unknown_external_action,test
+"Cancela mi cita del miércoles en el calendario.",unknown,unknown_external_action,test
+"Compra dos libretas en la tienda.",unknown,unknown_external_action,test
+"Marca este mensaje de correo como leído.",unknown,unknown_external_action,test
+"Lee el acta y recuérdame mañana llamar al responsable.",unknown,unknown_combo_search,test
+"Busca la fecha en el contrato y guarda que prefiero recibir resúmenes cortos.",unknown,unknown_combo_search,test
+"Dime qué dice el itinerario y programa un aviso media hora antes de salir.",unknown,unknown_combo_search,test
+"Consulta el inventario y déjame anotado que me gusta usar marcadores azules.",unknown,unknown_combo_search,test

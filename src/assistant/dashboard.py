@@ -1,0 +1,421 @@
+"""Local web panel for voice, chat, tasks, and selected Gmail messages."""
+
+import argparse
+import json
+import re
+import sqlite3
+import sys
+import webbrowser
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
+from hmac import compare_digest
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from secrets import token_urlsafe
+from threading import Lock
+from typing import Any
+from unicodedata import category
+
+from .chat import ContextBudgetExceeded, InferenceError, InferenceUnavailable, Turn, respond
+from .commitments import Candidate, MAX_CANDIDATES, extract_mail_commitments
+from .gmail import GMAIL_READ_SCOPE, MAX_INBOX_RESULTS, GmailError, GmailInbox, authorize_gmail
+from .gmail_tasks import gmail_task_title, save_gmail_task, suggested_deadline
+from .knowledge import KnowledgeError
+from .llama import LOCAL_ROOT, LOOPBACK, LocalLlama
+from .mail import MailError, inspect_mime
+from .mail_summary import summarize_mail
+from .reminders import ReminderError, absolute_deadline
+from .tasks import Task, TaskError, TaskStore
+from .voice import LANGUAGES, MAX_AUDIO_BYTES, MAX_SECONDS, LocalWhisper, VoiceError
+
+
+_ASSET_ROOT = Path(__file__).with_name("dashboard_assets")
+_ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/panel.css": ("panel.css", "text/css; charset=utf-8"),
+    "/panel.js": ("panel.js", "text/javascript; charset=utf-8"),
+    "/voice-capture.js": ("voice-capture.js", "text/javascript; charset=utf-8"),
+}
+_MAX_REQUEST_BYTES = 8192
+_MAX_CHAT_BYTES = 96 * 1024
+_CHAT_TURNS = 3
+_CHAT_PROMPT_CHARS = 1500
+_CHAT_REPLY_CHARS = 4096
+_TASK_ID = re.compile(r"[0-9a-f]{32}")
+_SESSION_HEADER = "X-Assistant-Session"
+_SPEECH_LANGUAGE_HEADER = "X-Assistant-Speech-Language"
+_CONTENT_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+                   "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+
+
+class PanelError(Exception):
+    def __init__(self, status: HTTPStatus, code: str) -> None:
+        super().__init__(code)
+        self.status = status
+        self.code = code
+
+
+@dataclass(frozen=True)
+class _PendingReview:
+    token: str
+    message_id: str
+    content_digest: bytes
+    candidates: tuple[Candidate, ...]
+
+
+def _task_data(task: Task, now: datetime) -> dict:
+    return {"id": task.id, "title": task.title, "due": task.due_at, "status": task.status(now)}
+
+
+def _chat_text(value: Any, limit: int) -> str:
+    if not isinstance(value, str) or len(value) > limit or not value.strip():
+        raise PanelError(HTTPStatus.BAD_REQUEST, "chatInvalid")
+    try:
+        value.encode("utf-8")
+    except UnicodeError:
+        raise PanelError(HTTPStatus.BAD_REQUEST, "chatInvalid") from None
+    return value.strip()
+
+
+class Dashboard:
+    def __init__(self, database: Path, client_config: Path) -> None:
+        self.database = database
+        self.client_config = client_config
+        self.voice = LocalWhisper()
+        self._inference_lock = Lock()
+        self._gmail_lock = Lock()
+        self._inbox: GmailInbox | None = None
+        self._messages: list[dict] = []
+        self._review: _PendingReview | None = None
+
+    def voice_status(self) -> dict:
+        return {"ready": self.voice.ready(), "max_seconds": MAX_SECONDS}
+
+    def transcribe(self, content: bytes, language: str) -> dict:
+        if not self._inference_lock.acquire(blocking=False):
+            raise PanelError(HTTPStatus.CONFLICT, "voiceBusy")
+        try:
+            return {"text": self.voice.transcribe(content, language)}
+        except VoiceError as error:
+            code = str(error)
+            status = {
+                "voiceAudio": HTTPStatus.UNPROCESSABLE_ENTITY,
+                "voiceTooShort": HTTPStatus.UNPROCESSABLE_ENTITY,
+                "voiceNoSpeech": HTTPStatus.UNPROCESSABLE_ENTITY,
+                "voiceUnavailable": HTTPStatus.SERVICE_UNAVAILABLE,
+                "voiceTimeout": HTTPStatus.GATEWAY_TIMEOUT,
+            }.get(code, HTTPStatus.INTERNAL_SERVER_ERROR)
+            raise PanelError(status, code) from None
+        finally:
+            self._inference_lock.release()
+
+    def chat(self, payload: dict) -> dict:
+        prompt = _chat_text(payload.get("prompt"), _CHAT_PROMPT_CHARS)
+        history = payload.get("turns", [])
+        if not isinstance(history, list) or len(history) > _CHAT_TURNS:
+            raise PanelError(HTTPStatus.BAD_REQUEST, "chatInvalid")
+        turns = []
+        for item in history:
+            if not isinstance(item, dict) or set(item) != {"user", "assistant"}:
+                raise PanelError(HTTPStatus.BAD_REQUEST, "chatInvalid")
+            turns.append(Turn(_chat_text(item["user"], _CHAT_PROMPT_CHARS),
+                              _chat_text(item["assistant"], _CHAT_REPLY_CHARS)))
+
+        if not self._inference_lock.acquire(blocking=False):
+            raise PanelError(HTTPStatus.CONFLICT, "chatBusy")
+        try:
+            with LocalLlama() as engine:
+                completion = respond(engine, turns, prompt, lambda _: None)
+            return {"text": completion.text.strip()}
+        except InferenceUnavailable:
+            raise PanelError(HTTPStatus.SERVICE_UNAVAILABLE, "chatUnavailable") from None
+        except ContextBudgetExceeded:
+            raise PanelError(HTTPStatus.UNPROCESSABLE_ENTITY, "chatContext") from None
+        except (InferenceError, OSError):
+            raise PanelError(HTTPStatus.BAD_GATEWAY, "chatFailed") from None
+        finally:
+            self._inference_lock.release()
+
+    def list_tasks(self) -> dict:
+        now = datetime.now(UTC)
+        if not self.database.is_file():
+            return {"tasks": []}
+        with TaskStore.open(self.database) as store:
+            return {"tasks": [_task_data(task, now) for task in store.list_tasks(include_completed=True)]}
+
+    def add_task(self, payload: dict) -> dict:
+        title = payload.get("title")
+        title = " ".join(title.split()) if isinstance(title, str) else ""
+        if not 1 <= len(title) <= 240 or any(category(char) in {"Cc", "Cs"} for char in title):
+            raise PanelError(HTTPStatus.BAD_REQUEST, "taskTitle")
+        due_text = payload.get("due")
+        due = None
+        if due_text is not None:
+            if not isinstance(due_text, str):
+                raise PanelError(HTTPStatus.BAD_REQUEST, "taskDate")
+            try:
+                due = absolute_deadline(due_text)
+            except ReminderError:
+                raise PanelError(HTTPStatus.BAD_REQUEST, "taskDate") from None
+        now = datetime.now(UTC)
+        with TaskStore.open(self.database, writable=True) as store:
+            return _task_data(store.add(title, now, due=due), now)
+
+    def complete_task(self, payload: dict) -> dict:
+        task_id = payload.get("id")
+        if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id) or not self.database.is_file():
+            raise PanelError(HTTPStatus.NOT_FOUND, "taskMissing")
+        now = datetime.now(UTC)
+        with TaskStore.open(self.database, writable=True) as store:
+            return _task_data(store.complete(task_id, now), now)
+
+    def _gmail_operation(self, operation: Callable[[], dict]) -> dict:
+        if not self._gmail_lock.acquire(blocking=False):
+            raise PanelError(HTTPStatus.CONFLICT, "gmailBusy")
+        try:
+            return operation()
+        except GmailError:
+            self._clear_gmail()
+            raise PanelError(HTTPStatus.BAD_GATEWAY, "gmailUnavailable") from None
+        finally:
+            self._gmail_lock.release()
+
+    def _clear_gmail(self) -> dict:
+        self._inbox = None
+        self._messages = []
+        self._review = None
+        return self._gmail_status()
+
+    def _gmail_status(self) -> dict:
+        return {"connected": self._inbox is not None, "messages": self._messages}
+
+    def gmail_status(self) -> dict:
+        return self._gmail_operation(self._gmail_status)
+
+    def _connect(self) -> dict:
+        if self._inbox is None:
+            if not self.client_config.is_file():
+                raise PanelError(HTTPStatus.CONFLICT, "gmailConfig")
+            token = authorize_gmail(self.client_config, scope=GMAIL_READ_SCOPE)
+            self._inbox = GmailInbox(token)
+        self._review = None
+        self._messages = [
+            {"id": entry.message_id, "sender": entry.sender, "subject": entry.subject,
+             "received": entry.received_at.isoformat() if entry.received_at else None}
+            for entry in self._inbox.list_recent(MAX_INBOX_RESULTS)
+        ]
+        return self._gmail_status()
+
+    def connect(self, _: dict) -> dict:
+        return self._gmail_operation(self._connect)
+
+    def disconnect(self, _: dict) -> dict:
+        return self._gmail_operation(self._clear_gmail)
+
+    def _review_message(self, payload: dict) -> dict:
+        self._review = None
+        message_id = payload.get("id")
+        if self._inbox is None or not any(entry["id"] == message_id for entry in self._messages):
+            raise PanelError(HTTPStatus.NOT_FOUND, "gmailMessageMissing")
+        content = self._inbox.read_message(message_id)
+        preview = inspect_mime(content, f"Gmail message {message_id}", allow_html=True)
+        subject = dict(preview.headers)["Subject"]
+        summary = summarize_mail(subject, preview.body_lines)
+        extracted = extract_mail_commitments(preview.body_lines).candidates
+        candidates = extracted[:MAX_CANDIDATES]
+        review = _PendingReview(token_urlsafe(24), message_id, sha256(content).digest(), candidates)
+        self._review = review
+        suggestions = []
+        for candidate in candidates:
+            due = suggested_deadline(candidate.deadline)
+            suggestions.append({"title": gmail_task_title(candidate), "evidence": candidate.evidence,
+                                "line": candidate.line, "owner": candidate.owner,
+                                "deadline": candidate.deadline, "due": due.isoformat() if due else None})
+        return {"id": message_id, "review": review.token, "subject": subject, "html": preview.body_from_html,
+                "body_issue": bool(preview.body_issue), "summary": [asdict(excerpt) for excerpt in summary.excerpts],
+                "review_lines": summary.review_lines, "suggestions": suggestions,
+                "suggestion_limit": MAX_CANDIDATES if len(extracted) > MAX_CANDIDATES else None}
+
+    def review_message(self, payload: dict) -> dict:
+        return self._gmail_operation(lambda: self._review_message(payload))
+
+    def _save_suggestion(self, payload: dict) -> dict:
+        index = payload.get("index")
+        review = self._review
+        if review is None or payload.get("review") != review.token:
+            raise PanelError(HTTPStatus.CONFLICT, "gmailReviewExpired")
+        if payload.get("confirmed") is not True:
+            raise PanelError(HTTPStatus.BAD_REQUEST, "gmailConfirmation")
+        if type(index) is not int or not 0 <= index < len(review.candidates):
+            raise PanelError(HTTPStatus.BAD_REQUEST, "gmailSuggestionMissing")
+        task, created = save_gmail_task(self.database, review.candidates[index], message_id=review.message_id,
+                                       content_digest=review.content_digest)
+        return {"task": _task_data(task, datetime.now(UTC)), "created": created}
+
+    def save_suggestion(self, payload: dict) -> dict:
+        return self._gmail_operation(lambda: self._save_suggestion(payload))
+
+
+class DashboardServer(ThreadingHTTPServer):
+    def __init__(self, panel: Dashboard, port: int = 0) -> None:
+        self.panel = panel
+        self.session_key = token_urlsafe(32)
+        super().__init__((LOOPBACK, port), _DashboardRequest)
+        self.host_header = f"{LOOPBACK}:{self.server_port}"
+        self.origin = f"http://{self.host_header}"
+
+    @property
+    def start_url(self) -> str:
+        return f"{self.origin}/#{self.session_key}"
+
+
+class _DashboardRequest(BaseHTTPRequestHandler):
+    server: DashboardServer
+
+    def setup(self) -> None:
+        self.request.settimeout(15)
+        super().setup()
+
+    def log_message(self, *_: Any) -> None:
+        pass
+
+    def _send(self, status: HTTPStatus, data: bytes, mime: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", _CONTENT_POLICY)
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "microphone=(self)")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _json(self, status: HTTPStatus, payload: dict) -> None:
+        data = json.dumps(payload, ensure_ascii=True).encode("utf-8")
+        self._send(status, data, "application/json; charset=utf-8")
+
+    def _authorize_request(self) -> None:
+        origins = self.headers.get_all("Origin") or []
+        if (self.headers.get_all("Host") != [self.server.host_header]
+                or (origins and origins != [self.server.origin])
+                or self.headers.get("Sec-Fetch-Site") == "cross-site"):
+            raise PanelError(HTTPStatus.FORBIDDEN, "origin")
+        if self.path.startswith("/api/"):
+            supplied = self.headers.get_all(_SESSION_HEADER) or []
+            if len(supplied) != 1 or not supplied[0].isascii() or not compare_digest(supplied[0], self.server.session_key):
+                raise PanelError(HTTPStatus.UNAUTHORIZED, "session")
+
+    def _read_body(self, mime: str, limit: int) -> bytes:
+        lengths = self.headers.get_all("Content-Length") or []
+        if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
+                or not re.fullmatch(r"[0-9]{1,7}", lengths[0]) or not 0 < int(lengths[0]) <= limit
+                or len(self.headers.get_all("Content-Type") or []) != 1 or self.headers.get_content_type() != mime):
+            raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest")
+        length = int(lengths[0])
+        data = self.rfile.read(length)
+        if len(data) != length:
+            raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest")
+        return data
+
+    def _read_json(self, limit: int = _MAX_REQUEST_BYTES) -> dict:
+        try:
+            data = json.loads(self._read_body("application/json", limit).decode("utf-8"))
+        except (UnicodeError, ValueError, RecursionError):
+            raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest") from None
+        if not isinstance(data, dict):
+            raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest")
+        return data
+
+    def _dispatch(self) -> None:
+        self._authorize_request()
+        panel = self.server.panel
+        if self.command == "GET":
+            asset = _ASSETS.get(self.path)
+            if asset is not None:
+                name, mime = asset
+                self._send(HTTPStatus.OK, (_ASSET_ROOT / name).read_bytes(), mime)
+                return
+            route = {
+                "/api/tasks": panel.list_tasks, "/api/gmail": panel.gmail_status, "/api/voice": panel.voice_status,
+            }.get(self.path)
+            if route is not None:
+                self._json(HTTPStatus.OK, route())
+                return
+        if self.command == "POST":
+            if self.path == "/api/chat":
+                self._json(HTTPStatus.OK, panel.chat(self._read_json(_MAX_CHAT_BYTES)))
+                return
+            if self.path == "/api/voice/transcribe":
+                languages = self.headers.get_all(_SPEECH_LANGUAGE_HEADER) or []
+                if len(languages) != 1 or languages[0] not in LANGUAGES:
+                    raise PanelError(HTTPStatus.BAD_REQUEST, "voiceAudio")
+                audio = self._read_body("audio/wav", MAX_AUDIO_BYTES)
+                self._json(HTTPStatus.OK, panel.transcribe(audio, languages[0]))
+                return
+            post = {
+                "/api/tasks/add": panel.add_task, "/api/tasks/complete": panel.complete_task,
+                "/api/gmail/connect": panel.connect, "/api/gmail/disconnect": panel.disconnect,
+                "/api/gmail/review": panel.review_message, "/api/gmail/save": panel.save_suggestion,
+            }.get(self.path)
+            if post is not None:
+                self._json(HTTPStatus.OK, post(self._read_json()))
+                return
+        raise PanelError(HTTPStatus.NOT_FOUND, "notFound")
+
+    def _handle(self) -> None:
+        try:
+            try:
+                self._dispatch()
+            except PanelError as error:
+                self._json(error.status, {"error": error.code})
+            except TaskError:
+                self._json(HTTPStatus.NOT_FOUND, {"error": "taskMissing"})
+            except MailError:
+                self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "gmailBody"})
+            except KnowledgeError:
+                self._json(HTTPStatus.CONFLICT, {"error": "gmailConfig"})
+            except (OSError, sqlite3.Error):
+                self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "localError"})
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
+
+    def do_GET(self) -> None:
+        self._handle()
+
+    def do_POST(self) -> None:
+        self._handle()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Open the local assistant dashboard.")
+    parser.add_argument("--reminder-db", type=Path, default=LOCAL_ROOT / "reminders.sqlite3")
+    parser.add_argument("--client-config", type=Path, default=LOCAL_ROOT / "gmail-client.json")
+    parser.add_argument("--port", type=int, default=8765, metavar="PORT")
+    parser.add_argument("--no-browser", action="store_true", help="print the local link without opening a browser")
+    args = parser.parse_args(argv)
+    if not 0 <= args.port <= 65535:
+        parser.error("--port must be from 0 to 65535")
+    try:
+        with DashboardServer(Dashboard(args.reminder_db, args.client_config), args.port) as server:
+            print("Panel local del asistente / Local assistant dashboard", flush=True)
+            print(server.start_url, flush=True)
+            if not args.no_browser:
+                try:
+                    webbrowser.open(server.start_url)
+                except (OSError, webbrowser.Error):
+                    pass
+            server.serve_forever()
+    except KeyboardInterrupt:
+        return 0
+    except OSError:
+        print("Could not start the local dashboard.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
