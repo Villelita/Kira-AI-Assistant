@@ -248,6 +248,30 @@ class DashboardTests(unittest.TestCase):
             self.assertFalse(self.server.panel._inference_lock.locked())
             self.assertFalse(self.database.exists())
 
+    def test_spoken_chat_reports_missing_voice_assets_and_finishes_the_text(self):
+        path = "/api/chat/stream"
+        payload = {"id": "e" * 32, "prompt": "Hola", "speech_language": "es"}
+        with patch("src.assistant.dashboard.LocalLlamaCompletion") as model, \
+                patch.object(self.server.panel.speech, "synthesize", side_effect=SpeechError("speechUnavailable")) as speech:
+            self.assertEqual(self.post(path, {**payload, "speech_language": "fr"}), (400, {"error": "speechInvalid"}))
+            model.assert_not_called()
+            engine = model.return_value
+            engine.count_tokens.return_value = 20
+
+            def complete(_messages, _limit, emit):
+                emit("Primera frase. ")
+                return Completion("Primera frase. Segunda frase.", 6)
+
+            engine.complete.side_effect = complete
+            status, text = self.post(path, payload)
+            self.assertEqual(status, 200)
+            events = [json.loads(line) for line in text.splitlines()]
+            self.assertIn({"type": "speech_error", "error": "speechUnavailable"}, events)
+            self.assertIn({"type": "text_done"}, events)
+            self.assertEqual(events[-1], {"type": "done", "text": "Primera frase. Segunda frase."})
+            self.assertEqual(speech.call_args.args[1], "es")
+            self.assertFalse(self.server.panel._inference_lock.locked())
+
     def test_chat_rejects_contention_and_releases_inference_lock_on_failures(self):
         payload = {"prompt": "Hola"}
         with patch("src.assistant.dashboard.LocalLlamaCompletion") as model:

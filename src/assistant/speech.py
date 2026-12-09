@@ -10,8 +10,9 @@ from array import array
 from collections.abc import Sequence
 from importlib.util import find_spec
 from pathlib import Path
+from threading import Event
 
-from .llama import LOCAL_ROOT, PROJECT_ROOT
+from .llama import LOCAL_ROOT, PROJECT_ROOT, _run_cancellable_console
 from .voice import LANGUAGES
 
 
@@ -84,19 +85,23 @@ class LocalSpeech:
             (MODEL_ROOT / filename).is_file() for filename in MODEL_FILES.values()
         )
 
-    def synthesize(self, text: object, language: object) -> bytes:
+    def synthesize(self, text: object, language: object, *, cancel: Event | None = None) -> bytes:
         text, language = speech_input(text, language)
         if not self.ready():
             raise SpeechError("speechUnavailable")
         payload = json.dumps({"text": text, "language": language}, ensure_ascii=False).encode("utf-8")
         system_variables = {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP"}
         environment = {key: value for key, value in os.environ.items() if key.upper() in system_variables}
+        command = [sys.executable, "-B", "-X", "utf8", "-m", "src.assistant.speech"]
+        creation_flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         try:
-            result = subprocess.run(
-                [sys.executable, "-B", "-X", "utf8", "-m", "src.assistant.speech"],
-                cwd=PROJECT_ROOT, env=environment, input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                timeout=TIMEOUT_SECONDS, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            )
+            if cancel is None:
+                result = subprocess.run(command, cwd=PROJECT_ROOT, env=environment, input=payload,
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=TIMEOUT_SECONDS,
+                                        creationflags=creation_flags)
+            else:
+                result = _run_cancellable_console(command, PROJECT_ROOT, environment, creation_flags,
+                                                 TIMEOUT_SECONDS, cancel, payload, None)
         except subprocess.TimeoutExpired:
             raise SpeechError("speechTimeout") from None
         except OSError:

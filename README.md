@@ -45,6 +45,8 @@ uv sync --locked --inexact --no-python-downloads --group tts --no-build --python
 
 Choose **Speech language** (**Idioma de voz**) in **Chat** and select **Listen** (**Escuchar**) below a reply. Choose **Stop audio** to end playback. Starting a recording or leaving the Chat tab also ends playback. The model runs locally on CPU, and the dashboard keeps the audio in memory. [Speech synthesis evaluation](docs/SPEECH_SYNTHESIS_EVALUATION.md)
 
+Choose **Send and listen** (**Enviar y escuchar**) to hear the new reply in phrases as it is generated. **Stop** ends the audio and cancels generation if the turn is still running. The speech language selector controls pronunciation for both playback modes. [Progressive speech evaluation](docs/STREAMING_VOICE_EVALUATION.md)
+
 ## Run the local text assistant
 
 Use a regular PowerShell terminal from the repository root. Use the prepared project interpreter in `.venv`, or prepare it using the Python setup steps below. The setup script verifies the official portable `llama.cpp` package and Qwen model against their published SHA-256 checksums. It stores them under `.local`. Run it on a fresh checkout to prepare the model, then launch the CLI.
