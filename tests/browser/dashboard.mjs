@@ -18,6 +18,7 @@ from src.assistant.chat import Completion, InferenceError
 from src.assistant.dashboard import main
 from src.assistant.gmail import InboxEntry
 from src.assistant.llama import LocalLlamaCompletion
+from src.assistant.speech import LocalSpeech, SpeechError, _pcm_wav
 from src.assistant.voice import LocalWhisper, _audio_frames
 
 subject = "<b>Informe de prueba</b>"
@@ -35,12 +36,23 @@ def complete(messages, max_tokens, emit):
     if "clave del taller?" in prompt:
         assert "faro azul" in messages[1]["content"]
         return Completion("<b>faro azul</b>", 3)
+    for prefix in ("Responde exactamente: ", "Answer in English. Repeat this sentence exactly: "):
+        if prompt.startswith(prefix):
+            return Completion(prompt.removeprefix(prefix), 8)
     return Completion("Entendido.", 3)
+
+def sample_audio(text, language):
+    assert (language, text) in {
+        ("es", "Tu reunión es el martes a las nueve y media."),
+        ("en", "Your meeting is on Tuesday at nine thirty."),
+    }
+    return _pcm_wav([0.08, -0.08] * 24000, 16000)
 
 with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"), \\
      patch("src.assistant.dashboard.GmailInbox") as inbox, \\
      patch("src.assistant.dashboard.LocalWhisper") as voice, \\
-     patch("src.assistant.dashboard.LocalLlamaCompletion") as chat:
+     patch("src.assistant.dashboard.LocalLlamaCompletion") as chat, \\
+     patch("src.assistant.dashboard.LocalSpeech") as speech:
     inbox.return_value.list_recent.return_value = [
         InboxEntry("test-message", "sender@example.invalid", subject, datetime(2026, 12, 8, tzinfo=UTC)),
     ]
@@ -53,6 +65,14 @@ with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"),
         engine = chat.return_value
         engine.count_tokens.return_value = 32
         engine.complete.side_effect = complete
+    if environ.get("DASHBOARD_REAL_SPEECH"):
+        speech.return_value.synthesize.side_effect = LocalSpeech().synthesize
+    else:
+        def pretend_speech(text, language):
+            if speech.return_value.synthesize.call_count == 1:
+                raise SpeechError("speechUnavailable")
+            return sample_audio(text, language)
+        speech.return_value.synthesize.side_effect = pretend_speech
     raise SystemExit(main())
 `;
 
@@ -66,7 +86,7 @@ async function until(check, description, timeout = 8000) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-test("local dashboard voice, chat, overview, Tasks and Gmail", { timeout: 145000 }, async (context) => {
+test("local dashboard voice, chat, speech playback, overview, Tasks and Gmail", { timeout: 145000 }, async (context) => {
   const browser = process.env.DASHBOARD_BROWSER || [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -74,6 +94,7 @@ test("local dashboard voice, chat, overview, Tasks and Gmail", { timeout: 145000
   assert.ok(browser, "Set DASHBOARD_BROWSER to an installed Chromium browser executable.");
   const voiceFixture = process.env.DASHBOARD_VOICE_FIXTURE;
   const realChat = Boolean(process.env.DASHBOARD_REAL_CHAT);
+  const realSpeech = Boolean(process.env.DASHBOARD_REAL_SPEECH);
   const directory = await mkdtemp(join(tmpdir(), "assistant-dashboard-test-"));
   const profile = join(directory, "profile");
 
@@ -149,9 +170,9 @@ test("local dashboard voice, chat, overview, Tasks and Gmail", { timeout: 145000
   }
   const click = (id) => evaluate(`document.getElementById(${JSON.stringify(id)}).click()`);
   const content = (id) => evaluate(`document.getElementById(${JSON.stringify(id)})?.textContent`);
-  async function clickVoice() {
+  async function clickButton(selector) {
     const point = await evaluate(`(() => {
-      const button = document.getElementById('voice-action');
+      const button = document.querySelector(${JSON.stringify(selector)});
       button.scrollIntoView({ block: 'center' });
       const { x, y, width, height } = button.getBoundingClientRect();
       return { x: x + width / 2, y: y + height / 2 };
@@ -160,6 +181,7 @@ test("local dashboard voice, chat, overview, Tasks and Gmail", { timeout: 145000
       await send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
     }
   }
+  const clickVoice = () => clickButton("#voice-action");
 
   await send("Runtime.enable");
   await send("Network.enable");
@@ -236,7 +258,7 @@ test("local dashboard voice, chat, overview, Tasks and Gmail", { timeout: 145000
   await click("chat-send");
   if (realChat) {
     assert.equal(await evaluate(`document.getElementById('voice-action').disabled`), true);
-    await until(() => evaluate(`request('/api/voice/transcribe', new Uint8Array([0]).buffer, 'es')
+    await until(() => evaluate(`request('/api/voice/transcribe', new Uint8Array([0]).buffer, { speechLanguage: 'es' })
       .then(() => false, (error) => error.message === 'voiceBusy')`), "voice defers while chat holds the model lock", 3000);
   }
   async function chatResult(check, description) {
@@ -249,6 +271,7 @@ test("local dashboard voice, chat, overview, Tasks and Gmail", { timeout: 145000
   await chatResult(async () => (await content("chat-log")).includes(edited), "reply to the edited transcript");
   const answer = () => evaluate(`document.querySelector('#chat-log .assistant:last-child p')?.textContent`);
   assert.match(await answer(), /entendido/i);
+  assert.ok(!(await answer()).includes("\u001b"), "chat text should contain no terminal color codes");
   assert.equal(await evaluate(`document.getElementById('chat-draft').value`), "");
   if (realChat) context.diagnostic(`Edited transcript to visible Qwen reply: ${((performance.now() - sentAt) / 1000).toFixed(2)} s`);
 
@@ -261,10 +284,60 @@ test("local dashboard voice, chat, overview, Tasks and Gmail", { timeout: 145000
     assert.equal(await evaluate(`document.querySelector('#chat-log b') === null`), true);
   } else context.diagnostic(`Contextual follow-up to visible Qwen reply: ${((performance.now() - sentAt) / 1000).toFixed(2)} s`);
 
+  const listen = () => clickButton("#chat-log .assistant:last-child .speech-listen");
+  async function queueReply(instruction, check) {
+    const before = await evaluate("state.chatTurns.length");
+    await draft(instruction);
+    await click("chat-send");
+    await chatResult(() => evaluate(`state.chatTurns.length > ${before}`), "reply to read aloud");
+    assert.match(await answer(), check);
+  }
+  const setSpeechLanguage = (code) => evaluate(`(() => {
+    const field = document.getElementById('speech-language');
+    field.value = ${JSON.stringify(code)};
+    field.dispatchEvent(new Event('change'));
+  })()`);
+  async function listening(code) {
+    const clickedAt = performance.now();
+    await listen();
+    await until(async () => {
+      const status = await content("speech-status");
+      assert.ok(!await evaluate("state.speechStatus?.error"), `Playback failed: ${status}`);
+      return status === "Playing audio";
+    }, `playing local audio in ${code}`, 62000);
+    assert.equal(await evaluate(`state.speech.context.state`), "running");
+    assert.ok(await evaluate(`state.speech.source.buffer.duration`) > 0.1);
+    if (realSpeech) context.diagnostic(`Listen to browser playback (${code}): ${((performance.now() - clickedAt) / 1000).toFixed(2)} s`);
+  }
+
+  await queueReply("Responde exactamente: Tu reunión es el martes a las nueve y media.", /martes.*nueve/i);
+  assert.ok(!requests.includes("/api/speech/synthesize"));
+  assert.equal(await evaluate(`document.getElementById('speech-language').value`), "en");
+  await setSpeechLanguage("es");
+  if (!realSpeech) {
+    await listen();
+    await until(async () => (await content("speech-status")).includes("engine is missing"), "missing speech model");
+    assert.match(await answer(), /martes/);
+  }
+  await listening("es");
+  await evaluate(`globalThis.previousSpeechContext = state.speech.context`);
+  await click("speech-stop");
+  await until(() => evaluate(`state.speech === null && previousSpeechContext.state === 'closed'`), "explicit audio stop");
+
+  await click("chat-reset");
+  await queueReply("Answer in English. Repeat this sentence exactly: Your meeting is on Tuesday at nine thirty.", /Tuesday.*nine/i);
+  await setSpeechLanguage("en");
+  await listening("en");
+  await evaluate(`globalThis.previousSpeechContext = state.speech.context`);
+  await clickVoice();
+  await until(async () => await content("voice-status") === "Recording", "recording after speech");
+  assert.equal(await evaluate(`state.speech === null && previousSpeechContext.state === 'closed'`), true);
+  await click("voice-cancel");
+  assert.equal(requests.filter((path) => path === "/api/speech/synthesize").length, realSpeech ? 2 : 3);
+
   await click("chat-reset");
   assert.equal(await content("chat-log"), "");
-  await click("voice-review");
-  assert.equal(await evaluate(`document.getElementById('chat-draft').value`), transcript);
+  await draft("Draft to discard on reload");
   await send("Page.reload");
   await until(async () => await content("voice-status") === "Standing by", "saved English setting after reload");
   assert.equal(await evaluate(`document.getElementById('chat-draft').value`), "");

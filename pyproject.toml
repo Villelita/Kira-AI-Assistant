@@ -10,6 +10,7 @@ intent = ["scikit-learn==1.9.1"]
 gmail = [
     "google-auth-oauthlib==1.5.0",
 ]
+tts = ["sherpa-onnx==2.0.4"]
 
 [tool.uv]
 package = false

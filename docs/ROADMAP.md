@@ -176,7 +176,9 @@ The [local speech evaluation](VOICE_EVALUATION.md) reports word error rate, late
 
 **Implemented with owner approval.** The voice console transfers the recognized text to an editable draft only when selected. Sending it uses the existing Qwen text model and conversation policy. The browser retains the current conversation in the tab and sends recent turns for follow-up questions. The [dashboard chat evaluation](DASHBOARD_CHAT_EVALUATION.md) records transcription and reply latency and checks inference contention.
 
-The next production proposal is local speech synthesis with explicit playback and interruption controls. Streaming and the independent Transformer experiment remain Phase 4 work.
+## Phase 4 local speech synthesis milestone
+
+**Implemented with owner approval.** The dashboard can read a chat reply on demand in Spanish or English with Supertonic 3 INT8. Playback is interruptible and stops before a new microphone recording. The [speech synthesis evaluation](SPEECH_SYNTHESIS_EVALUATION.md) measures CPU and browser latency and documents the model and engine licenses. Streaming and the independent Transformer experiment remain Phase 4 work.
 
 ## Later investment gates
 
