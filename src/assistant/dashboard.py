@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import webbrowser
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -30,6 +31,7 @@ from .mail_summary import summarize_mail
 from .reminders import ReminderError, absolute_deadline
 from .speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
 from .speech import LocalSpeech, SpeechError
+from .spoken_reply import SpokenReply
 from .tasks import Task, TaskError, TaskStore
 from .voice import LANGUAGES, MAX_AUDIO_BYTES, MAX_SECONDS, LocalWhisper, VoiceError
 
@@ -179,15 +181,34 @@ class Dashboard:
     def stream_chat(self, payload: dict, start: Callable[[], None], emit: Callable[[dict], None]) -> dict:
         prompt, turns = _chat_input(payload)
         run_id = _chat_run_id(payload)
+        language = payload.get("speech_language")
+        if language is not None and (not isinstance(language, str) or language not in LANGUAGES):
+            raise PanelError(HTTPStatus.BAD_REQUEST, "speechInvalid")
         if not self._inference_lock.acquire(blocking=False):
             raise PanelError(HTTPStatus.CONFLICT, "chatBusy")
         cancel = Event()
+        write_lock = Lock()
+
+        def send(event: dict) -> None:
+            with write_lock:
+                emit(event)
+
         with self._chat_lock:
             self._active_chat = (run_id, cancel)
         try:
             start()
             try:
-                text = _run_chat(prompt, turns, lambda part: emit({"type": "delta", "text": part}), cancel)
+                audio = SpokenReply(self.speech, language, cancel, send) if language is not None else nullcontext()
+                with audio as spoken:
+                    def forward(part: str) -> None:
+                        send({"type": "delta", "text": part})
+                        if spoken is not None:
+                            spoken.add(part)
+
+                    text = _run_chat(prompt, turns, forward, cancel)
+                    if spoken is not None:
+                        send({"type": "text_done"})
+                        spoken.finish(text)
                 terminal = {"type": "done", "text": text}
             except GenerationCancelled:
                 terminal = {"type": "cancelled"}
@@ -198,7 +219,7 @@ class Dashboard:
                 cancelled = cancel.is_set()
                 self._active_chat = None
             self._inference_lock.release()
-        return {"type": "cancelled"} if cancelled else terminal
+        return {"type": "cancelled"} if cancelled and terminal["type"] != "error" else terminal
 
     def cancel_chat(self, payload: dict) -> dict:
         run_id = _chat_run_id(payload)

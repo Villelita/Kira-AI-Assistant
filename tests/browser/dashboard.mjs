@@ -42,12 +42,14 @@ class FakeChat:
         if prompt == "Simulate a failed reply":
             raise InferenceError("synthetic failure")
         if prompt.startswith("Escribe seis consejos"):
-            emit("Organiza")
+            emit("Organiza tus tareas. ")
             sleep(0.35)
-            emit(" tus tareas cada mañana.")
-            return Completion("Organiza tus tareas cada mañana.", 7)
+            emit("Planifica cada mañana. ")
+            sleep(0.25)
+            emit("Revisa al final del día.")
+            return Completion("Organiza tus tareas. Planifica cada mañana. Revisa al final del día.", 15)
         if prompt.startswith("Explica seis métodos"):
-            emit("Primero")
+            emit("Primero, elige tus prioridades. ")
             if self.cancel.wait(4):
                 raise GenerationCancelled
             return Completion("Primero, elige tus prioridades.", 6)
@@ -81,7 +83,10 @@ with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"),
     if environ.get("DASHBOARD_REAL_SPEECH"):
         speech.return_value.synthesize.side_effect = LocalSpeech().synthesize
     else:
-        def pretend_speech(text, language):
+        def pretend_speech(text, language, *, cancel=None):
+            if cancel is not None:
+                assert language == "es"
+                return _pcm_wav([0.04, -0.04] * 12000, 16000)
             if speech.return_value.synthesize.call_count == 1:
                 raise SpeechError("speechUnavailable")
             return sample_audio(text, language)
@@ -99,7 +104,7 @@ async function until(check, description, timeout = 8000) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-test("local dashboard voice, chat, speech playback, overview, Tasks and Gmail", { timeout: 145000 }, async (context) => {
+test("local dashboard voice, chat, progressive speech, overview, Tasks and Gmail", { timeout: 235000 }, async (context) => {
   const browser = process.env.DASHBOARD_BROWSER || [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -379,6 +384,40 @@ test("local dashboard voice, chat, speech playback, overview, Tasks and Gmail", 
     context.diagnostic(`Long reply: buffered ${baseline.seconds.toFixed(2)} s, first visible ${firstVisible.toFixed(2)} s, complete streamed ${completed.toFixed(2)} s`);
   }
 
+  await setSpeechLanguage("es");
+  if (baseline && realSpeech) {
+    const requested = performance.now();
+    await listen();
+    await until(async () => (await content("speech-status")) === "Playing audio", "buffered long reply audio", 62000);
+    const fullAudio = (performance.now() - requested) / 1000;
+    context.diagnostic(`Buffered text then Listen, excluding review time: ${(baseline.seconds + fullAudio).toFixed(2)} s`);
+    await click("speech-stop");
+  }
+  await click("chat-reset");
+  await evaluate(`globalThis.spokenClips = [];
+    const originalStart = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (state.chatAudio?.context === this.context) {
+        spokenClips.push({ start: args[0], end: args[0] + this.buffer.duration, beforeTextDone: !state.chatRun?.textFinished });
+      }
+      return originalStart.apply(this, args);
+    };`);
+  const sendAndListen = () => clickButton("#chat-send-listen");
+  await draft(longPrompt);
+  const spokenStart = performance.now();
+  await sendAndListen();
+  const firstClip = await until(() => evaluate("spokenClips[0]"), "first spoken phrase", 62000);
+  const progressiveSeconds = (performance.now() - spokenStart) / 1000;
+  assert.equal(firstClip.beforeTextDone, true);
+  await chatResult(() => evaluate("state.chatTurns.length === 1 && state.chatRun === null"), "completed spoken reply");
+  if (baseline) assert.equal(await answer(), baseline.text);
+  const clips = await evaluate("spokenClips");
+  assert.ok(clips.length > 1, "a long reply should produce multiple speech clips");
+  const gap = Math.max(0, ...clips.slice(1).map((clip, index) => clip.start - clips[index].end));
+  if (realSpeech) context.diagnostic(`Send and listen: first audio ${progressiveSeconds.toFixed(2)} s, ${clips.length} clips, largest scheduling gap ${gap.toFixed(2)} s`);
+  await click("chat-stop");
+  assert.equal(await evaluate("state.chatAudio"), null);
+
   const cancelPrompt = "Explica seis métodos detallados para organizar el trabajo de un equipo. Incluye un ejemplo en cada método.";
   await draft(cancelPrompt);
   await click("chat-send");
@@ -397,6 +436,19 @@ test("local dashboard voice, chat, speech playback, overview, Tasks and Gmail", 
     await evaluate(`document.getElementById('chat-send').click(); document.getElementById('chat-stop').click()`);
     await until(async () => (await content("chat-status")).includes("Reply stopped"), "stop before stream acknowledgement");
   }
+  await draft(cancelPrompt);
+  const clipCount = (await evaluate("spokenClips")).length;
+  await sendAndListen();
+  await until(() => evaluate(`spokenClips.length > ${clipCount} && state.chatRun !== null`), "audio before combined cancellation", 62000);
+  await evaluate("globalThis.previousSpokenContext = state.chatAudio.context");
+  const spokenStop = performance.now();
+  await click("chat-stop");
+  await until(() => evaluate("state.chatAudio === null && previousSpokenContext.state === 'closed'"), "stopped spoken audio context");
+  const stoppedAudio = (performance.now() - spokenStop) / 1000;
+  await until(async () => (await content("chat-status")).includes("Reply stopped"), "combined cancellation acknowledgement");
+  if (realSpeech) context.diagnostic(`Combined Stop: audio context closed ${stoppedAudio.toFixed(2)} s, completion acknowledgement ${((performance.now() - spokenStop) / 1000).toFixed(2)} s`);
+  assert.equal(await evaluate("state.chatTurns.length"), 1);
+  assert.equal(await evaluate("document.getElementById('chat-draft').value"), cancelPrompt);
   await queueReply("Escribe una frase sobre organización personal.", /\S/);
   assert.equal(await evaluate("state.chatTurns.length"), 2);
   await click("chat-reset");

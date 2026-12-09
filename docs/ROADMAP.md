@@ -184,6 +184,10 @@ The [local speech evaluation](VOICE_EVALUATION.md) reports word error rate, late
 
 **Implemented with owner approval.** The dashboard displays reply fragments as the local model generates them. The owner can stop generation, keep the draft, and send another message once the model is available. The [chat streaming evaluation](CHAT_STREAMING_EVALUATION.md) compares the first visible fragment and full response with the buffered workflow and measures the stop acknowledgement. Progressive audio playback and the independent Transformer experiment remain Phase 4 work.
 
+## Phase 4 progressive spoken replies milestone
+
+**Implemented with owner approval.** The dashboard synthesizes phrases as the text reply is generated when the owner chooses Send and listen. Stop interrupts playback and cancels any work still running. The [progressive speech evaluation](STREAMING_VOICE_EVALUATION.md) compares the first-audio latency, scheduled gaps, and interruption with the complete-reply workflow. The independent Transformer experiment remains Phase 4 work.
+
 ## Later investment gates
 
 Keep early workloads on the current Windows machine. Revisit GPU-enabled training, larger model downloads, external providers, shared infrastructure, and continuous hosting using the workload measurements from preceding phases. Before a major implementation, present the technical explanation and trade-offs. After approval, add tests, run the evaluation, and update the relevant documents with the observed results.

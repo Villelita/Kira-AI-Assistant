@@ -84,3 +84,7 @@ The Sherpa ONNX 2.0.4 Windows x64 package loaded with CPython 3.12.16. The 128,7
 ## Phase 4 streaming chat replies
 
 On the existing six-thread CPU configuration with Qwen2.5-1.5B-Instruct Q4_K_M, Edge showed the first fragment of one long reply in 2.39 seconds. The full streamed reply arrived in 12.47 seconds, compared with 12.27 seconds for the same buffered prompt. The cancellation status appeared 0.23 seconds after Stop in that test. [Chat streaming evaluation](CHAT_STREAMING_EVALUATION.md)
+
+## Phase 4 progressive spoken replies
+
+On the Intel Core i5-12500H, Edge scheduled the first audio clip 10.29 seconds after Send and listen with six Qwen threads and two Supertonic threads. For the same long answer, buffered text followed by full synthesis took 34.96 seconds before playback, excluding review time. The progressive run produced seven clips. Cancellation was acknowledged in 0.23 seconds. Peak memory for the paired processes remains unmeasured. [Progressive speech evaluation](STREAMING_VOICE_EVALUATION.md)

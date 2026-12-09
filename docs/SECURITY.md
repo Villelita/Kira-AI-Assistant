@@ -93,6 +93,8 @@ The stream and cancellation endpoints enforce the same session and origin checks
 
 Listening requires an explicit click. The speech endpoint enforces the dashboard session and origin checks, accepts a bounded text body with an allowlisted language, and passes the text to the local worker through stdin. The worker inherits a restricted environment and returns audio without text or audio files. The response uses `Cache-Control: no-store`. Playback stops before recording begins, reducing the chance that the microphone captures the assistant's own audio. [Speech synthesis evaluation](SPEECH_SYNTHESIS_EVALUATION.md)
 
+The combined Send and listen action also uses authenticated loopback and requires explicit selection. The server can run one speech job alongside the chat process within the same inference slot. Phrase text reaches the cancellable worker through a temporary stdin handle that closes during cleanup. Audio stays in memory and is disconnected when stopped or when the Chat view is closed. An authenticated cancellation releases both native operations. [Progressive speech evaluation](STREAMING_VOICE_EVALUATION.md)
+
 ## Telephony and consent
 
 Before live operation, approve the provider, number, contact authorization, jurisdiction-specific consent and privacy requirements, data locations, and retention. Inform participants when they are interacting with AI. Record and transcribe only when the approved consent conditions are satisfied and the system can verify consent state. Define behavior for declined or withdrawn consent, and apply it to recording, transcription, and downstream use. Call summaries and extracted tasks inherit the access restrictions of their sources. Use simulations and approved fixtures before testing with real contacts.

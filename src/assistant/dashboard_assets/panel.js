@@ -22,10 +22,11 @@ const strings = {
     voiceFailed: "El motor local no pudo transcribir la grabación. Inténtalo otra vez.",
     voiceReview: "Revisar para enviar", chatTab: "Chat", chatHelp: "La conversación se conserva en esta pestaña.",
     chatReset: "Nueva conversación", chatLog: "Conversación local", chatDraft: "Tu mensaje",
-    chatPlaceholder: "Escribe tu mensaje o revisa la transcripción.", chatSend: "Enviar",
+    chatPlaceholder: "Escribe tu mensaje o revisa la transcripción.", chatSend: "Enviar", chatSendListen: "Enviar y escuchar",
     chatUser: "Tú", chatAssistant: "Asistente", chatGenerating: "Generando respuesta en este equipo…",
     chatStop: "Detener", chatStopping: "Deteniendo la respuesta…", chatCancelled: "Respuesta detenida. Puedes editar o reenviar tu mensaje.",
     chatPartial: "Respuesta parcial",
+    chatAudioFinishing: "Terminando el audio de la respuesta…",
     chatDraftExists: "Ya tienes un borrador. Envíalo o vacía el campo para cargar la transcripción.",
     chatVoiceBusy: "Termina o cancela la grabación antes de enviar.",
     chatInvalid: "Escribe un mensaje de hasta 1500 caracteres.",
@@ -92,10 +93,11 @@ const strings = {
     voiceFailed: "The local engine could not transcribe the recording. Try again.",
     voiceReview: "Review before sending", chatTab: "Chat", chatHelp: "The conversation stays in this tab.",
     chatReset: "New conversation", chatLog: "Local conversation", chatDraft: "Your message",
-    chatPlaceholder: "Write your message or review the transcript.", chatSend: "Send",
+    chatPlaceholder: "Write your message or review the transcript.", chatSend: "Send", chatSendListen: "Send and listen",
     chatUser: "You", chatAssistant: "Assistant", chatGenerating: "Generating a reply on this computer…",
     chatStop: "Stop", chatStopping: "Stopping the reply…", chatCancelled: "Reply stopped. You can edit or resend your message.",
     chatPartial: "Partial reply",
+    chatAudioFinishing: "Finishing the reply audio…",
     chatDraftExists: "You already have a draft. Send it or clear the field to load the transcript.",
     chatVoiceBusy: "Finish or cancel the recording before sending.",
     chatInvalid: "Enter a message of up to 1,500 characters.",
@@ -175,7 +177,7 @@ let language = readStorage("localStorage", "assistant-language") === "en" ? "en"
 
 const state = {
   view: "home", voiceStage: "idle", voiceError: null, transcript: null, capture: null,
-  chatTurns: [], chatRun: null, chatStatus: null, chatPreview: "",
+  chatTurns: [], chatRun: null, chatStatus: null, chatPreview: "", chatAudio: null,
   speech: null, speechLanguage: null, speechStatus: null,
   tasks: [], loadingTasks: true, taskError: null, taskBusy: false,
   gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null,
@@ -249,7 +251,10 @@ async function request(path, body, { speechLanguage, signal, audio = false, stre
 }
 
 function setView(view, focusTab = false) {
-  if (view !== "chat" && state.view === "chat") stopSpeech();
+  if (view !== "chat" && state.view === "chat") {
+    stopSpeech();
+    if (state.chatAudio) stopChat();
+  }
   state.view = view;
   for (const tab of tabs) {
     const selected = tab.dataset.view === view;
@@ -282,12 +287,11 @@ function voiceActive() {
 }
 
 function renderSpeechControls() {
-  byId("speech-controls").hidden = state.chatTurns.length === 0;
   byId("speech-language").value = state.speechLanguage || language;
-  byId("speech-language").disabled = Boolean(state.speech);
+  byId("speech-language").disabled = Boolean(state.speech || state.chatAudio);
   byId("speech-stop").hidden = !state.speech;
   for (const button of byId("chat-log").querySelectorAll(".speech-listen")) {
-    button.disabled = Boolean(state.speech || state.chatRun) || voiceActive();
+    button.disabled = Boolean(state.speech || state.chatRun || state.chatAudio) || voiceActive();
   }
   const status = byId("speech-status");
   const message = state.speechStatus ? translate(state.speechStatus.key) : "";
@@ -311,7 +315,7 @@ function stopSpeech() {
 }
 
 async function listenToReply(text) {
-  if (state.speech || state.chatRun || voiceActive()) return;
+  if (state.speech || state.chatRun || state.chatAudio || voiceActive()) return;
   let playback;
   try {
     playback = { context: new AudioContext(), controller: new AbortController() };
@@ -357,7 +361,8 @@ function renderChatControls() {
   draft.readOnly = busy;
   const synthesizing = state.speechStatus?.key === "speechLoading";
   byId("chat-send").disabled = busy || voiceActive() || synthesizing || tooLong || !draft.value.trim();
-  byId("chat-stop").hidden = !busy;
+  byId("chat-send-listen").disabled = byId("chat-send").disabled;
+  byId("chat-stop").hidden = !busy && !state.chatAudio;
   byId("chat-stop").disabled = Boolean(state.chatRun?.stopRequested);
   byId("chat-reset").hidden = state.chatTurns.length === 0;
   byId("chat-reset").disabled = busy;
@@ -414,7 +419,73 @@ async function cancelChat(run) {
   }
 }
 
+function stopChatAudio() {
+  const playback = state.chatAudio;
+  if (!playback) return;
+  state.chatAudio = null;
+  for (const source of playback.sources) {
+    source.onended = null;
+    source.disconnect();
+  }
+  playback.sources.clear();
+  void playback.context.close().catch(() => {});
+  state.speechStatus = null;
+  renderSpeechControls();
+  renderChatControls();
+}
+
+function showChatAudioError(key) {
+  stopChatAudio();
+  state.speechStatus = { key, error: true };
+  renderSpeechControls();
+}
+
+function beginChatAudio() {
+  stopSpeech();
+  state.speechStatus = null;
+  try {
+    const context = new AudioContext();
+    const playback = {
+      context, ready: context.resume().then(() => true, () => false),
+      nextStart: 0, sources: new Set(), finished: false,
+    };
+    state.chatAudio = playback;
+    return playback;
+  } catch {
+    showChatAudioError("speechFailed");
+    return null;
+  }
+}
+
+async function scheduleChatAudio(playback, encoded) {
+  if (!playback || state.chatAudio !== playback) return;
+  try {
+    const ready = await playback.ready;
+    if (state.chatAudio !== playback) return;
+    if (!ready) throw new Error("speechFailed");
+    const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+    const audio = await playback.context.decodeAudioData(bytes.buffer);
+    if (state.chatAudio !== playback) return;
+    const source = playback.context.createBufferSource();
+    source.buffer = audio;
+    source.connect(playback.context.destination);
+    playback.sources.add(source);
+    source.onended = () => {
+      playback.sources.delete(source);
+      if (playback.finished && !playback.sources.size) stopChatAudio();
+    };
+    const start = Math.max(playback.context.currentTime, playback.nextStart);
+    source.start(start);
+    playback.nextStart = start + audio.duration;
+    state.speechStatus = { key: "speechPlaying" };
+    renderSpeechControls();
+  } catch {
+    if (state.chatAudio === playback) showChatAudioError("speechFailed");
+  }
+}
+
 function stopChat() {
+  stopChatAudio();
   const run = state.chatRun;
   if (!run || run.stopRequested) return;
   run.stopRequested = true;
@@ -443,6 +514,19 @@ async function readChatReply(body, run) {
             state.chatPreview += event.text;
             renderChatPreview();
           }
+        } else if (event.type === "audio" && typeof event.wav === "string") {
+          if (!run.stopRequested) await scheduleChatAudio(run.audio, event.wav);
+        } else if (event.type === "text_done") {
+          run.textFinished = true;
+          if (!run.stopRequested && state.chatAudio === run.audio) {
+            state.chatStatus = { key: "chatAudioFinishing" };
+            renderChatControls();
+          }
+        } else if (event.type === "speech_error") {
+          if (!run.stopRequested && state.chatAudio === run.audio) {
+            const key = Object.hasOwn(strings[language], event.error) ? event.error : "speechFailed";
+            showChatAudioError(key);
+          }
         } else if (event.type === "done" && typeof event.text === "string" && event.text.trim()) {
           return event.text;
         } else if (event.type === "cancelled") {
@@ -466,25 +550,34 @@ async function sendChat(event) {
   const turns = state.chatTurns.slice(-3).map(({ user, assistant }) => ({
     user, assistant: Array.from(assistant).slice(0, 4096).join(""),
   }));
-  const run = { id: crypto.randomUUID().replaceAll("-", ""), controller: new AbortController() };
+  stopChatAudio();
+  const audio = event.submitter === byId("chat-send-listen") ? beginChatAudio() : null;
+  const speechLanguage = audio ? state.speechLanguage || language : undefined;
+  const run = { id: crypto.randomUUID().replaceAll("-", ""), controller: new AbortController(), audio };
   state.chatRun = run;
   state.chatPreview = "";
   state.chatStatus = { key: "chatGenerating" };
   renderChatPreview();
   renderVoice();
   try {
-    const stream = await request("/api/chat/stream", { prompt, turns, id: run.id },
+    const stream = await request("/api/chat/stream", { prompt, turns, id: run.id, speech_language: speechLanguage },
       { stream: true, signal: run.controller.signal });
     const reply = await readChatReply(stream, run);
     if (reply === null) {
+      stopChatAudio();
       state.chatStatus = { key: "chatCancelled" };
     } else {
       state.chatTurns.push({ user: prompt, assistant: reply });
       state.chatPreview = "";
       draft.value = "";
       state.chatStatus = null;
+      if (audio && state.chatAudio === audio) {
+        audio.finished = true;
+        if (!audio.sources.size) stopChatAudio();
+      }
     }
   } catch (error) {
+    stopChatAudio();
     const key = Object.hasOwn(strings[language], error.message) ? error.message : "chatFailed";
     state.chatStatus = { key, error: true };
   } finally {
@@ -573,6 +666,7 @@ async function finishCapture(capture) {
 
 async function startCapture() {
   stopSpeech();
+  stopChatAudio();
   const capture = { language, chunks: [], length: 0 };
   state.capture = capture;
   state.voiceError = null;
@@ -926,6 +1020,7 @@ byId("chat-stop").addEventListener("click", stopChat);
 byId("chat-reset").addEventListener("click", () => {
   if (state.chatRun) return;
   stopSpeech();
+  stopChatAudio();
   state.speechStatus = null;
   state.chatTurns = [];
   state.chatPreview = "";
@@ -944,6 +1039,7 @@ window.addEventListener("pagehide", () => {
     run.controller.abort();
   }
   stopSpeech();
+  stopChatAudio();
   cancelCapture();
 });
 byId("task-filter").addEventListener("change", renderTasks);

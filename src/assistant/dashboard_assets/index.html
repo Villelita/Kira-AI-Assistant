@@ -119,7 +119,7 @@
             <p data-text="chatHelp">La conversación se conserva en esta pestaña.</p>
             <button id="chat-reset" type="button" class="button" data-text="chatReset" hidden>Nueva conversación</button>
           </div>
-          <div id="speech-controls" class="speech-controls" hidden>
+          <div id="speech-controls" class="speech-controls">
             <label for="speech-language" data-text="speechLanguage">Idioma de voz</label>
             <select id="speech-language">
               <option value="es" lang="es">Español</option>
@@ -138,6 +138,7 @@
             <textarea id="chat-draft" name="prompt" rows="4" maxlength="1500" autocomplete="off" required data-placeholder="chatPlaceholder" placeholder="Escribe tu mensaje o revisa la transcripción."></textarea>
             <div class="actions">
               <button id="chat-send" class="button primary" type="submit" data-text="chatSend" disabled>Enviar</button>
+              <button id="chat-send-listen" class="button" type="submit" data-text="chatSendListen" disabled>Enviar y escuchar</button>
               <button id="chat-stop" class="button" type="button" data-text="chatStop" hidden>Detener</button>
             </div>
             <p id="chat-status" class="muted" role="status"></p>
