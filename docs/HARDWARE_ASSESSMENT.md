@@ -72,3 +72,7 @@ The existing research environment ran the TF-IDF and logistic-regression experim
 ## Phase 4 local speech transcription
 
 Portable Windows x64 `whisper.cpp` b5907 transcribed the public evaluation inputs on the Intel Core i5-12500H with six CPU threads. The multilingual Whisper `base` file is 147,951,465 bytes, and the verified engine archive is 9,168,428 bytes. Four transcription requests took 2.08–6.38 seconds each, including native process startup and model load. Measure memory and simultaneous load with `llama.cpp` before enabling conversational voice. [Local speech evaluation](VOICE_EVALUATION.md)
+
+## Phase 4 dashboard conversation
+
+Windows application control blocked the `llama-server-impl.dll` library in the b13045 distribution on this host. The bundled `llama-tokenize` and `llama-completion` programs ran without a policy change. Edge displayed two short Qwen replies after 2.56 and 2.80 seconds on the six-thread CPU configuration. The dashboard rejects overlapping chat and transcription requests within its process. Peak memory and concurrent engine resource use remain unmeasured. [Dashboard chat evaluation](DASHBOARD_CHAT_EVALUATION.md)

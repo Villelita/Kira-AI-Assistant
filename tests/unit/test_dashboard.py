@@ -117,7 +117,7 @@ class DashboardTests(unittest.TestCase):
             self.assertFalse(self.server.panel._inference_lock.locked())
 
     def test_chat_requires_a_session_and_only_accepts_bounded_complete_turns(self):
-        with patch("src.assistant.dashboard.LocalLlama") as model:
+        with patch("src.assistant.dashboard.LocalLlamaCompletion") as model:
             for options, status in (
                 ({"authenticated": False}, 401),
                 ({"headers": {"Origin": "https://example.invalid"}}, 403),
@@ -138,8 +138,8 @@ class DashboardTests(unittest.TestCase):
 
     def test_chat_reuses_conversation_policy_with_only_the_supplied_turns(self):
         payload = {"prompt": " ¿Qué color? ", "turns": [{"user": "Es azul.", "assistant": "Entendido."}]}
-        with patch("src.assistant.dashboard.LocalLlama") as model:
-            engine = model.return_value.__enter__.return_value
+        with patch("src.assistant.dashboard.LocalLlamaCompletion") as model:
+            engine = model.return_value
             engine.count_tokens.return_value = 50
             engine.complete.return_value = Completion(" Azul. ", 2)
             self.assertEqual(self.post("/api/chat", payload), (200, {"text": "Azul."}))
@@ -148,22 +148,20 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual([message["content"] for message in messages[1:]], ["Es azul.", "Entendido.", "¿Qué color?"])
             self.assertEqual(self.post("/api/chat", {"prompt": "Hola"})[0], 200)
             self.assertEqual(len(engine.complete.call_args.args[0]), 2)
-            model.return_value.__exit__.assert_called()
         self.assertFalse(self.database.exists())
 
     def test_chat_rejects_contention_and_releases_inference_lock_on_failures(self):
         payload = {"prompt": "Hola"}
-        with patch("src.assistant.dashboard.LocalLlama") as model:
+        with patch("src.assistant.dashboard.LocalLlamaCompletion") as model:
             with self.server.panel._inference_lock:
                 self.assertEqual(self.post("/api/chat", payload), (409, {"error": "chatBusy"}))
                 model.assert_not_called()
-            manager = model.return_value
-            manager.__enter__.side_effect = InferenceUnavailable("private detail")
+            model.side_effect = InferenceUnavailable("private detail")
             self.assertEqual(self.post("/api/chat", payload), (503, {"error": "chatUnavailable"}))
-            manager.__enter__.side_effect = InferenceError("private detail")
+            model.side_effect = InferenceError("private detail")
             self.assertEqual(self.post("/api/chat", payload), (502, {"error": "chatFailed"}))
-            manager.__enter__.side_effect = None
-            engine = manager.__enter__.return_value
+            model.side_effect = None
+            engine = model.return_value
             engine.count_tokens.return_value = CONTEXT_TOKENS
             self.assertEqual(self.post("/api/chat", payload), (422, {"error": "chatContext"}))
             engine.complete.assert_not_called()

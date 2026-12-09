@@ -43,14 +43,17 @@ Save-VerifiedDownload `
 
 $serverPath = Join-Path $enginePath 'llama-server.exe'
 $completionPath = Join-Path $enginePath 'llama-completion.exe'
+$tokenizerPath = Join-Path $enginePath 'llama-tokenize.exe'
 $installationMarker = Join-Path $enginePath '.prepared'
 if (-not (Test-Path -LiteralPath $installationMarker -PathType Leaf) -or
     -not (Test-Path -LiteralPath $serverPath -PathType Leaf) -or
-    -not (Test-Path -LiteralPath $completionPath -PathType Leaf)) {
+    -not (Test-Path -LiteralPath $completionPath -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $tokenizerPath -PathType Leaf)) {
     Expand-Archive -LiteralPath $engineArchive -DestinationPath $enginePath -Force
     if (-not (Test-Path -LiteralPath $serverPath -PathType Leaf) -or
-        -not (Test-Path -LiteralPath $completionPath -PathType Leaf)) {
-        throw 'The CPU archive did not contain both llama-server.exe and llama-completion.exe.'
+        -not (Test-Path -LiteralPath $completionPath -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $tokenizerPath -PathType Leaf)) {
+        throw 'The CPU archive did not contain the required server, completion, and tokenizer executables.'
     }
     New-Item -ItemType File -Path $installationMarker -Force | Out-Null
 }

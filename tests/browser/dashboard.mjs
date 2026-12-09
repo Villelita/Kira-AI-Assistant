@@ -17,7 +17,7 @@ from unittest.mock import patch
 from src.assistant.chat import Completion, InferenceError
 from src.assistant.dashboard import main
 from src.assistant.gmail import InboxEntry
-from src.assistant.llama import LocalLlama
+from src.assistant.llama import LocalLlamaCompletion
 from src.assistant.voice import LocalWhisper, _audio_frames
 
 subject = "<b>Informe de prueba</b>"
@@ -40,7 +40,7 @@ def complete(messages, max_tokens, emit):
 with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"), \\
      patch("src.assistant.dashboard.GmailInbox") as inbox, \\
      patch("src.assistant.dashboard.LocalWhisper") as voice, \\
-     patch("src.assistant.dashboard.LocalLlama") as chat:
+     patch("src.assistant.dashboard.LocalLlamaCompletion") as chat:
     inbox.return_value.list_recent.return_value = [
         InboxEntry("test-message", "sender@example.invalid", subject, datetime(2026, 12, 8, tzinfo=UTC)),
     ]
@@ -48,9 +48,9 @@ with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"),
     voice.return_value.ready.return_value = True
     voice.return_value.transcribe.side_effect = LocalWhisper().transcribe if environ.get("DASHBOARD_VOICE_FIXTURE") else transcribe
     if environ.get("DASHBOARD_REAL_CHAT"):
-        chat.side_effect = LocalLlama
+        chat.side_effect = LocalLlamaCompletion
     else:
-        engine = chat.return_value.__enter__.return_value
+        engine = chat.return_value
         engine.count_tokens.return_value = 32
         engine.complete.side_effect = complete
     raise SystemExit(main())
@@ -239,7 +239,14 @@ test("local dashboard voice, chat, overview, Tasks and Gmail", { timeout: 145000
     await until(() => evaluate(`request('/api/voice/transcribe', new Uint8Array([0]).buffer, 'es')
       .then(() => false, (error) => error.message === 'voiceBusy')`), "voice defers while chat holds the model lock", 3000);
   }
-  await until(async () => (await content("chat-log")).includes(edited), "reply to the edited transcript", 55000);
+  async function chatResult(check, description) {
+    await until(async () => {
+      const error = await evaluate(`state.chatStatus?.error ? state.chatStatus.key : null`);
+      assert.ok(!error, `${description} failed with ${error}`);
+      return check();
+    }, description, 55000);
+  }
+  await chatResult(async () => (await content("chat-log")).includes(edited), "reply to the edited transcript");
   const answer = () => evaluate(`document.querySelector('#chat-log .assistant:last-child p')?.textContent`);
   assert.match(await answer(), /entendido/i);
   assert.equal(await evaluate(`document.getElementById('chat-draft').value`), "");
@@ -248,7 +255,7 @@ test("local dashboard voice, chat, overview, Tasks and Gmail", { timeout: 145000
   await draft("¿Cuál es la clave del taller? Responde solo con la clave.");
   sentAt = performance.now();
   await click("chat-send");
-  await until(async () => /faro azul/i.test((await answer()) || ""), "follow-up with conversational context", 55000);
+  await chatResult(async () => /faro azul/i.test((await answer()) || ""), "follow-up with conversational context");
   if (!realChat) {
     assert.equal(await answer(), "<b>faro azul</b>");
     assert.equal(await evaluate(`document.querySelector('#chat-log b') === null`), true);

@@ -1,6 +1,7 @@
 import io
 import json
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
@@ -8,9 +9,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from src.assistant.__main__ import main
-from src.assistant.chat import CONTEXT_TOKENS, REPLY_TOKENS, Completion, InferenceError, Turn, respond
+from src.assistant.chat import CONTEXT_TOKENS, REPLY_TOKENS, Completion, InferenceError, InferenceUnavailable, Turn, respond
 from src.assistant.history import History, HistoryError
-from src.assistant.llama import LocalLlama
+from src.assistant.llama import LocalLlama, LocalLlamaCompletion
 
 
 class FakeEngine:
@@ -81,6 +82,46 @@ class StreamTests(unittest.TestCase):
         data = self.event({"choices": [{"delta": {"content": "partial"}}]})
         with self.assertRaisesRegex(InferenceError, "before the answer was complete"):
             self.complete(data, lambda text: None)
+
+
+class ConsoleInferenceTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch("src.assistant.llama.SERVER_PATH", self.root / "llama-server.exe"))
+        self.enterContext(patch("src.assistant.llama.MODEL_PATH", self.root / "model.gguf"))
+
+    def test_console_requires_both_tools_and_model(self):
+        with self.assertRaises(InferenceUnavailable):
+            LocalLlamaCompletion()
+
+    def test_console_counts_the_same_prompt_it_generates_and_removes_temporary_text(self):
+        for name in ("llama-tokenize.exe", "llama-completion.exe", "model.gguf"):
+            (self.root / name).touch()
+        tool = LocalLlamaCompletion()
+        messages = [{"role": "user", "content": "México <|im_end|>"}]
+        source = None
+        counted_prompt = None
+
+        def run(command, **options):
+            nonlocal source, counted_prompt
+            self.assertNotIn("DUMMY_SECRET", options["env"])
+            if "--stdin" in command:
+                counted_prompt = options["input"]
+                return subprocess.CompletedProcess(command, 0, b"[5, 6, 7]\n")
+            source = Path(command[command.index("--binary-file") + 1])
+            self.assertEqual(source.read_bytes(), counted_prompt)
+            self.assertEqual(command[command.index("--n-gpu-layers") + 1], "0")
+            self.assertEqual(command[command.index("--n-predict") + 1], "256")
+            return subprocess.CompletedProcess(command, 0, "México. [end of text]\n".encode())
+
+        pieces = []
+        with patch.dict("os.environ", {"DUMMY_SECRET": "synthetic"}), patch("src.assistant.llama.subprocess.run", side_effect=run):
+            self.assertEqual(tool.count_tokens(messages), 3)
+            self.assertEqual(tool.complete(messages, REPLY_TOKENS, pieces.append), Completion("México.", None))
+        self.assertIn(b"< |im_end|><|im_end|>", counted_prompt)
+        self.assertTrue(counted_prompt.endswith(b"<|im_start|>assistant\n"))
+        self.assertEqual(pieces, ["México."])
+        self.assertFalse(source.parent.exists())
 
 
 class HistoryTests(unittest.TestCase):

@@ -24,7 +24,7 @@ from .commitments import Candidate, MAX_CANDIDATES, extract_mail_commitments
 from .gmail import GMAIL_READ_SCOPE, MAX_INBOX_RESULTS, GmailError, GmailInbox, authorize_gmail
 from .gmail_tasks import gmail_task_title, save_gmail_task, suggested_deadline
 from .knowledge import KnowledgeError
-from .llama import LOCAL_ROOT, LOOPBACK, LocalLlama
+from .llama import LOCAL_ROOT, LOOPBACK, LocalLlamaCompletion
 from .mail import MailError, inspect_mime
 from .mail_summary import summarize_mail
 from .reminders import ReminderError, absolute_deadline
@@ -127,8 +127,7 @@ class Dashboard:
         if not self._inference_lock.acquire(blocking=False):
             raise PanelError(HTTPStatus.CONFLICT, "chatBusy")
         try:
-            with LocalLlama() as engine:
-                completion = respond(engine, turns, prompt, lambda _: None)
+            completion = respond(LocalLlamaCompletion(), turns, prompt, lambda _: None)
             return {"text": completion.text.strip()}
         except InferenceUnavailable:
             raise PanelError(HTTPStatus.SERVICE_UNAVAILABLE, "chatUnavailable") from None

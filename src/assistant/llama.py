@@ -245,3 +245,69 @@ class LocalLlama(LlamaServer):
                     pieces.append(fragment)
                     emit(fragment)
         raise InferenceError("The response stream ended before the answer was complete.")
+
+
+class LocalLlamaCompletion:
+    """One-shot Qwen conversation inference using the portable console tools."""
+
+    def __init__(self) -> None:
+        self.tokenizer = SERVER_PATH.with_name("llama-tokenize.exe")
+        self.generator = SERVER_PATH.with_name("llama-completion.exe")
+        if not all(path.is_file() for path in (self.tokenizer, self.generator, MODEL_PATH)):
+            raise InferenceUnavailable("Run scripts/setup-llama.ps1 to prepare the local engine and model.")
+
+    @staticmethod
+    def _prompt(messages: list[Message]) -> bytes:
+        # Escape user-provided Qwen special-token prefixes before adding the role markers.
+        parts = [f"<|im_start|>{message['role']}\n{message['content'].replace('<|', '< |')}<|im_end|>\n"
+                 for message in messages]
+        return ("".join(parts) + "<|im_start|>assistant\n").encode("utf-8")
+
+    @staticmethod
+    def _run(executable: Path, options: list[str], *, timeout: int, prompt: bytes | None = None) -> bytes:
+        system_variables = {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP"}
+        environment = {key: value for key, value in os.environ.items() if key.upper() in system_variables}
+        try:
+            result = subprocess.run(
+                [str(executable), "--model", str(MODEL_PATH), *options], cwd=executable.parent, env=environment,
+                input=prompt, stdin=subprocess.DEVNULL if prompt is None else None,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise InferenceError("The local console engine failed or timed out.") from error
+        if result.returncode:
+            raise InferenceError(f"The local console engine exited with status {result.returncode}.")
+        return result.stdout
+
+    def count_tokens(self, messages: list[Message]) -> int:
+        result = self._run(self.tokenizer, ["--stdin", "--ids", "--no-escape", "--log-disable"],
+                           timeout=15, prompt=self._prompt(messages))
+        try:
+            tokens = json.loads(result)
+        except (ValueError, UnicodeError) as error:
+            raise InferenceError("The local token counter returned invalid data.") from error
+        if not isinstance(tokens, list) or not tokens:
+            raise InferenceError("The local token counter returned no token IDs.")
+        return len(tokens)
+
+    def complete(
+        self, messages: list[Message], max_tokens: int, emit: Callable[[str], None]
+    ) -> Completion:
+        with TemporaryDirectory(prefix="assistant-chat-") as directory:
+            prompt_file = Path(directory) / "prompt.txt"
+            prompt_file.write_bytes(self._prompt(messages))
+            result = self._run(self.generator, [
+                "--binary-file", str(prompt_file), "--n-predict", str(max_tokens),
+                "--ctx-size", str(CONTEXT_TOKENS), "--threads", str(THREADS), "--threads-batch", str(THREADS),
+                "--n-gpu-layers", "0", "--temp", "0", "--seed", str(GENERATION_SEED), "--no-warmup",
+                "--no-display-prompt", "--no-conversation", "--no-escape", "--no-context-shift",
+            ], timeout=45)
+        try:
+            text = result.decode("utf-8").strip().removesuffix("[end of text]").strip()
+        except UnicodeError as error:
+            raise InferenceError("The local model returned invalid UTF-8.") from error
+        if not text:
+            raise InferenceError("The local model returned an empty answer.")
+        emit(text)
+        return Completion(text, None)

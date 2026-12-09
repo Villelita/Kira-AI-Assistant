@@ -22,7 +22,7 @@ The dashboard opens in your browser on this computer. The start screen pairs a v
 
 Select **Record voice** (**Grabar voz**), allow microphone access in Edge or Chrome, and speak for up to 20 seconds. Select **Stop and transcribe** to see the text, or **Cancel** to discard the recording. The panel uses the interface language selected when you start recording. Select **Review before sending** to copy the text into **Chat**, edit it, and select **Send** to get a local text reply. You can type messages directly in **Chat** and ask follow-up questions. Reloading or closing the page clears the conversation. Spoken replies are a later milestone.
 
-On a fresh checkout, prepare the portable speech engine and multilingual model once. Their SHA-256-verified downloads stay under `.local`.
+On a fresh checkout, prepare the portable speech and chat engines and their models once. The setup scripts verify the downloads with SHA-256 and keep the files under `.local`.
 
 ```powershell
 & .\scripts\setup-whisper.ps1
