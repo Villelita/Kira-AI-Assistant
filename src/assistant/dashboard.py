@@ -15,11 +15,11 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from secrets import token_urlsafe
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 from unicodedata import category
 
-from .chat import ContextBudgetExceeded, InferenceError, InferenceUnavailable, Turn, respond
+from .chat import ContextBudgetExceeded, GenerationCancelled, InferenceError, InferenceUnavailable, Turn, respond
 from .commitments import Candidate, MAX_CANDIDATES, extract_mail_commitments
 from .gmail import GMAIL_READ_SCOPE, MAX_INBOX_RESULTS, GmailError, GmailInbox, authorize_gmail
 from .gmail_tasks import gmail_task_title, save_gmail_task, suggested_deadline
@@ -47,6 +47,7 @@ _CHAT_TURNS = 3
 _CHAT_PROMPT_CHARS = 1500
 _CHAT_REPLY_CHARS = 4096
 _TASK_ID = re.compile(r"[0-9a-f]{32}")
+_CHAT_RUN_ID = re.compile(r"[0-9a-f]{32}")
 _SESSION_HEADER = "X-Assistant-Session"
 _SPEECH_LANGUAGE_HEADER = "X-Assistant-Speech-Language"
 _CONTENT_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -82,6 +83,39 @@ def _chat_text(value: Any, limit: int) -> str:
     return value.strip()
 
 
+def _chat_input(payload: dict) -> tuple[str, list[Turn]]:
+    prompt = _chat_text(payload.get("prompt"), _CHAT_PROMPT_CHARS)
+    history = payload.get("turns", [])
+    if not isinstance(history, list) or len(history) > _CHAT_TURNS:
+        raise PanelError(HTTPStatus.BAD_REQUEST, "chatInvalid")
+    turns = []
+    for item in history:
+        if not isinstance(item, dict) or set(item) != {"user", "assistant"}:
+            raise PanelError(HTTPStatus.BAD_REQUEST, "chatInvalid")
+        turns.append(Turn(_chat_text(item["user"], _CHAT_PROMPT_CHARS),
+                          _chat_text(item["assistant"], _CHAT_REPLY_CHARS)))
+    return prompt, turns
+
+
+def _chat_run_id(payload: dict) -> str:
+    run_id = payload.get("id")
+    if not isinstance(run_id, str) or not _CHAT_RUN_ID.fullmatch(run_id):
+        raise PanelError(HTTPStatus.BAD_REQUEST, "chatInvalid")
+    return run_id
+
+
+def _run_chat(prompt: str, turns: list[Turn], emit: Callable[[str], None], cancel: Event | None = None) -> str:
+    try:
+        engine = LocalLlamaCompletion(cancel=cancel) if cancel is not None else LocalLlamaCompletion()
+        return respond(engine, turns, prompt, emit).text.strip()
+    except InferenceUnavailable:
+        raise PanelError(HTTPStatus.SERVICE_UNAVAILABLE, "chatUnavailable") from None
+    except ContextBudgetExceeded:
+        raise PanelError(HTTPStatus.UNPROCESSABLE_ENTITY, "chatContext") from None
+    except (InferenceError, OSError):
+        raise PanelError(HTTPStatus.BAD_GATEWAY, "chatFailed") from None
+
+
 class Dashboard:
     def __init__(self, database: Path, client_config: Path) -> None:
         self.database = database
@@ -89,6 +123,8 @@ class Dashboard:
         self.voice = LocalWhisper()
         self.speech = LocalSpeech()
         self._inference_lock = Lock()
+        self._chat_lock = Lock()
+        self._active_chat: tuple[str, Event] | None = None
         self._gmail_lock = Lock()
         self._inbox: GmailInbox | None = None
         self._messages: list[dict] = []
@@ -132,30 +168,46 @@ class Dashboard:
             self._inference_lock.release()
 
     def chat(self, payload: dict) -> dict:
-        prompt = _chat_text(payload.get("prompt"), _CHAT_PROMPT_CHARS)
-        history = payload.get("turns", [])
-        if not isinstance(history, list) or len(history) > _CHAT_TURNS:
-            raise PanelError(HTTPStatus.BAD_REQUEST, "chatInvalid")
-        turns = []
-        for item in history:
-            if not isinstance(item, dict) or set(item) != {"user", "assistant"}:
-                raise PanelError(HTTPStatus.BAD_REQUEST, "chatInvalid")
-            turns.append(Turn(_chat_text(item["user"], _CHAT_PROMPT_CHARS),
-                              _chat_text(item["assistant"], _CHAT_REPLY_CHARS)))
-
+        prompt, turns = _chat_input(payload)
         if not self._inference_lock.acquire(blocking=False):
             raise PanelError(HTTPStatus.CONFLICT, "chatBusy")
         try:
-            completion = respond(LocalLlamaCompletion(), turns, prompt, lambda _: None)
-            return {"text": completion.text.strip()}
-        except InferenceUnavailable:
-            raise PanelError(HTTPStatus.SERVICE_UNAVAILABLE, "chatUnavailable") from None
-        except ContextBudgetExceeded:
-            raise PanelError(HTTPStatus.UNPROCESSABLE_ENTITY, "chatContext") from None
-        except (InferenceError, OSError):
-            raise PanelError(HTTPStatus.BAD_GATEWAY, "chatFailed") from None
+            return {"text": _run_chat(prompt, turns, lambda _: None)}
         finally:
             self._inference_lock.release()
+
+    def stream_chat(self, payload: dict, start: Callable[[], None], emit: Callable[[dict], None]) -> dict:
+        prompt, turns = _chat_input(payload)
+        run_id = _chat_run_id(payload)
+        if not self._inference_lock.acquire(blocking=False):
+            raise PanelError(HTTPStatus.CONFLICT, "chatBusy")
+        cancel = Event()
+        with self._chat_lock:
+            self._active_chat = (run_id, cancel)
+        try:
+            start()
+            try:
+                text = _run_chat(prompt, turns, lambda part: emit({"type": "delta", "text": part}), cancel)
+                terminal = {"type": "done", "text": text}
+            except GenerationCancelled:
+                terminal = {"type": "cancelled"}
+            except PanelError as error:
+                terminal = {"type": "error", "error": error.code}
+        finally:
+            with self._chat_lock:
+                cancelled = cancel.is_set()
+                self._active_chat = None
+            self._inference_lock.release()
+        return {"type": "cancelled"} if cancelled else terminal
+
+    def cancel_chat(self, payload: dict) -> dict:
+        run_id = _chat_run_id(payload)
+        with self._chat_lock:
+            active = self._active_chat
+            if active is None or active[0] != run_id:
+                return {"cancelled": False}
+            active[1].set()
+            return {"cancelled": True}
 
     def list_tasks(self) -> dict:
         now = datetime.now(UTC)
@@ -300,17 +352,30 @@ class _DashboardRequest(BaseHTTPRequestHandler):
     def log_message(self, *_: Any) -> None:
         pass
 
-    def _send(self, status: HTTPStatus, data: bytes, mime: str) -> None:
+    def _begin_response(self, status: HTTPStatus, mime: str, length: int | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(data)))
+        if length is not None:
+            self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", _CONTENT_POLICY)
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Permissions-Policy", "microphone=(self)")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
+
+    def _send(self, status: HTTPStatus, data: bytes, mime: str) -> None:
+        self._begin_response(status, mime, len(data))
         self.wfile.write(data)
+
+    def _chat_event(self, event: dict) -> None:
+        self.wfile.write((json.dumps(event, ensure_ascii=True) + "\n").encode("utf-8"))
+        self.wfile.flush()
+
+    def _begin_chat_stream(self) -> None:
+        self.close_connection = True
+        self._begin_response(HTTPStatus.OK, "application/x-ndjson; charset=utf-8")
+        self._chat_event({"type": "started"})
 
     def _json(self, status: HTTPStatus, payload: dict) -> None:
         data = json.dumps(payload, ensure_ascii=True).encode("utf-8")
@@ -369,6 +434,13 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 return
             if self.path == "/api/chat":
                 self._json(HTTPStatus.OK, panel.chat(self._read_json(_MAX_CHAT_BYTES)))
+                return
+            if self.path == "/api/chat/stream":
+                terminal = panel.stream_chat(self._read_json(_MAX_CHAT_BYTES), self._begin_chat_stream, self._chat_event)
+                self._chat_event(terminal)
+                return
+            if self.path == "/api/chat/cancel":
+                self._json(HTTPStatus.OK, panel.cancel_chat(self._read_json()))
                 return
             if self.path == "/api/voice/transcribe":
                 languages = self.headers.get_all(_SPEECH_LANGUAGE_HEADER) or []

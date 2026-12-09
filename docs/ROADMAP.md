@@ -180,6 +180,10 @@ The [local speech evaluation](VOICE_EVALUATION.md) reports word error rate, late
 
 **Implemented with owner approval.** The dashboard can read a chat reply on demand in Spanish or English with Supertonic 3 INT8. Playback is interruptible and stops before a new microphone recording. The [speech synthesis evaluation](SPEECH_SYNTHESIS_EVALUATION.md) measures CPU and browser latency and documents the model and engine licenses. Streaming and the independent Transformer experiment remain Phase 4 work.
 
+## Phase 4 streaming chat replies milestone
+
+**Implemented with owner approval.** The dashboard displays reply fragments as the local model generates them. The owner can stop generation, keep the draft, and send another message once the model is available. The [chat streaming evaluation](CHAT_STREAMING_EVALUATION.md) compares the first visible fragment and full response with the buffered workflow and measures the stop acknowledgement. Progressive audio playback and the independent Transformer experiment remain Phase 4 work.
+
 ## Later investment gates
 
 Keep early workloads on the current Windows machine. Revisit GPU-enabled training, larger model downloads, external providers, shared infrastructure, and continuous hosting using the workload measurements from preceding phases. Before a major implementation, present the technical explanation and trade-offs. After approval, add tests, run the evaluation, and update the relevant documents with the observed results.

@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from src.assistant.chat import CONTEXT_TOKENS, Completion, InferenceError, InferenceUnavailable
+from src.assistant.chat import CONTEXT_TOKENS, Completion, GenerationCancelled, InferenceError, InferenceUnavailable
 from src.assistant.dashboard import _MAX_CHAT_BYTES, Dashboard, _DashboardRequest
 from src.assistant.gmail import GMAIL_READ_SCOPE, InboxEntry
 from src.assistant.speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
@@ -186,6 +186,67 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(self.post("/api/chat", {"prompt": "Hola"})[0], 200)
             self.assertEqual(len(engine.complete.call_args.args[0]), 2)
         self.assertFalse(self.database.exists())
+
+    def test_chat_stream_orders_events_and_reports_errors_after_the_headers(self):
+        path = "/api/chat/stream"
+        payload = {"id": "a" * 32, "prompt": "Hola"}
+        with patch("src.assistant.dashboard.LocalLlamaCompletion") as model:
+            self.assertEqual(self.request(path, method="POST", data=payload, authenticated=False)[0], 401)
+            self.assertEqual(self.post(path, {**payload, "id": "wrong"}), (400, {"error": "chatInvalid"}))
+            model.assert_not_called()
+            engine = model.return_value
+            engine.count_tokens.return_value = 20
+
+            def complete(_messages, _limit, emit):
+                emit("Mé")
+                emit("xico")
+                return Completion("México", 2)
+
+            engine.complete.side_effect = complete
+            status, text, headers = self.request(path, method="POST", data=payload)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["Content-Type"], "application/x-ndjson; charset=utf-8")
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertEqual([json.loads(line) for line in text.splitlines()], [
+                {"type": "started"}, {"type": "delta", "text": "Mé"}, {"type": "delta", "text": "xico"},
+                {"type": "done", "text": "México"},
+            ])
+            model.side_effect = InferenceUnavailable("private detail")
+            status, text = self.post(path, payload)
+            self.assertEqual(status, 200)
+            self.assertEqual([json.loads(line) for line in text.splitlines()], [
+                {"type": "started"}, {"type": "error", "error": "chatUnavailable"},
+            ])
+
+    def test_chat_stream_cancels_only_the_active_run_and_releases_inference(self):
+        path = "/api/chat/stream"
+        cancel_path = "/api/chat/cancel"
+        payload = {"id": "c" * 32, "prompt": "Hola"}
+        with patch("src.assistant.dashboard.LocalLlamaCompletion") as model:
+            engine = model.return_value
+            engine.count_tokens.return_value = 42
+
+            def complete(_messages, _limit, emit):
+                cancel = model.call_args.kwargs["cancel"]
+                emit("Partial answer")
+                response = self.request(cancel_path, method="POST", data=payload, authenticated=False)
+                self.assertEqual(response[0], 401)
+                self.assertEqual(self.post(cancel_path, {"id": "b" * 32}), (200, {"cancelled": False}))
+                self.assertFalse(cancel.is_set())
+                self.assertEqual(self.post(path, {**payload, "id": "d" * 32}), (409, {"error": "chatBusy"}))
+                self.assertEqual(self.post(cancel_path, payload), (200, {"cancelled": True}))
+                self.assertTrue(cancel.is_set())
+                raise GenerationCancelled
+
+            engine.complete.side_effect = complete
+            status, text = self.post(path, payload)
+            self.assertEqual(status, 200)
+            self.assertEqual([json.loads(line) for line in text.splitlines()], [
+                {"type": "started"}, {"type": "delta", "text": "Partial answer"}, {"type": "cancelled"},
+            ])
+            self.assertEqual(self.post(cancel_path, payload), (200, {"cancelled": False}))
+            self.assertFalse(self.server.panel._inference_lock.locked())
+            self.assertFalse(self.database.exists())
 
     def test_chat_rejects_contention_and_releases_inference_lock_on_failures(self):
         payload = {"prompt": "Hola"}

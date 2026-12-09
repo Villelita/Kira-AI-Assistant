@@ -57,6 +57,10 @@ class ContextBudgetExceeded(InferenceError):
     """The latest message cannot fit after trimming earlier turns."""
 
 
+class GenerationCancelled(Exception):
+    """The caller stopped the local generation before completing a turn."""
+
+
 class Inference(Protocol):
     def count_tokens(self, messages: list[Message]) -> int: ...
 

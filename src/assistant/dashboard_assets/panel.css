@@ -151,6 +151,7 @@ form button { justify-self: start; margin-top: 4px; }
 .chat-message.user { background: var(--tint); }
 .chat-message strong { display: block; color: var(--primary); font-size: .84rem; margin-bottom: 4px; }
 .chat-message p { white-space: pre-wrap; }
+.chat-preview { margin-top: 8px; }
 .chat-message .speech-listen { margin-top: 8px; }
 .speech-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .speech-controls label { color: var(--muted); font-size: .85rem; }

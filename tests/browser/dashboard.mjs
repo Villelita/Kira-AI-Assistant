@@ -12,9 +12,10 @@ const dashboardFixture = `
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from os import environ
+from time import sleep
 from unittest.mock import patch
 
-from src.assistant.chat import Completion, InferenceError
+from src.assistant.chat import Completion, GenerationCancelled, InferenceError
 from src.assistant.dashboard import main
 from src.assistant.gmail import InboxEntry
 from src.assistant.llama import LocalLlamaCompletion
@@ -29,17 +30,34 @@ def transcribe(recording, language):
     _audio_frames(recording)
     return f"<b>Microphone fixture ({language})</b>"
 
-def complete(messages, max_tokens, emit):
-    prompt = messages[-1]["content"]
-    if prompt == "Simulate a failed reply":
-        raise InferenceError("synthetic failure")
-    if "clave del taller?" in prompt:
-        assert "faro azul" in messages[1]["content"]
-        return Completion("<b>faro azul</b>", 3)
-    for prefix in ("Responde exactamente: ", "Answer in English. Repeat this sentence exactly: "):
-        if prompt.startswith(prefix):
-            return Completion(prompt.removeprefix(prefix), 8)
-    return Completion("Entendido.", 3)
+class FakeChat:
+    def __init__(self, *, cancel=None):
+        self.cancel = cancel
+
+    def count_tokens(self, messages):
+        return 32
+
+    def complete(self, messages, max_tokens, emit):
+        prompt = messages[-1]["content"]
+        if prompt == "Simulate a failed reply":
+            raise InferenceError("synthetic failure")
+        if prompt.startswith("Escribe seis consejos"):
+            emit("Organiza")
+            sleep(0.35)
+            emit(" tus tareas cada mañana.")
+            return Completion("Organiza tus tareas cada mañana.", 7)
+        if prompt.startswith("Explica seis métodos"):
+            emit("Primero")
+            if self.cancel.wait(4):
+                raise GenerationCancelled
+            return Completion("Primero, elige tus prioridades.", 6)
+        if "clave del taller?" in prompt:
+            assert "faro azul" in messages[1]["content"]
+            return Completion("<b>faro azul</b>", 3)
+        for prefix in ("Responde exactamente: ", "Answer in English. Repeat this sentence exactly: "):
+            if prompt.startswith(prefix):
+                return Completion(prompt.removeprefix(prefix), 8)
+        return Completion("Entendido.", 3)
 
 def sample_audio(text, language):
     assert (language, text) in {
@@ -59,12 +77,7 @@ with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"),
     inbox.return_value.read_message.return_value = message.as_bytes()
     voice.return_value.ready.return_value = True
     voice.return_value.transcribe.side_effect = LocalWhisper().transcribe if environ.get("DASHBOARD_VOICE_FIXTURE") else transcribe
-    if environ.get("DASHBOARD_REAL_CHAT"):
-        chat.side_effect = LocalLlamaCompletion
-    else:
-        engine = chat.return_value
-        engine.count_tokens.return_value = 32
-        engine.complete.side_effect = complete
+    chat.side_effect = LocalLlamaCompletion if environ.get("DASHBOARD_REAL_CHAT") else FakeChat
     if environ.get("DASHBOARD_REAL_SPEECH"):
         speech.return_value.synthesize.side_effect = LocalSpeech().synthesize
     else:
@@ -227,14 +240,14 @@ test("local dashboard voice, chat, speech playback, overview, Tasks and Gmail", 
   assert.equal(await evaluate(`document.querySelector('#voice-caption b') === null`), true);
   assert.equal(await evaluate(`lastMic.getTracks().every((track) => track.readyState === 'ended')`), true);
   assert.equal(requests.filter((path) => path === "/api/voice/transcribe").length, 1);
-  assert.ok(!requests.includes("/api/chat"));
+  assert.ok(!requests.some((path) => path.startsWith("/api/chat")));
 
   const transcript = await content("voice-caption");
   assert.equal(await content("voice-review"), "Review before sending");
   await click("voice-review");
   assert.deepEqual(await evaluate(`[state.view, document.activeElement.id, document.getElementById('chat-draft').value]`),
     ["chat", "chat-draft", transcript]);
-  assert.ok(!requests.includes("/api/chat"));
+  assert.ok(!requests.some((path) => path.startsWith("/api/chat")));
 
   const draft = (text) => evaluate(`(() => {
     const field = document.getElementById('chat-draft');
@@ -337,6 +350,56 @@ test("local dashboard voice, chat, speech playback, overview, Tasks and Gmail", 
 
   await click("chat-reset");
   assert.equal(await content("chat-log"), "");
+  const longPrompt = "Escribe seis consejos detallados para organizar mis tareas de la próxima semana. Explica cada consejo con ejemplos concretos.";
+  if (realChat) {
+    await evaluate(`void (async () => {
+      const started = performance.now();
+      try {
+        const result = await request('/api/chat', { prompt: ${JSON.stringify(longPrompt)} });
+        globalThis.chatBaseline = { seconds: (performance.now() - started) / 1000, text: result.text };
+      } catch (error) {
+        globalThis.chatBaseline = { error: error.message };
+      }
+    })()`);
+  }
+  const baseline = realChat ? await until(() => evaluate("globalThis.chatBaseline"), "buffered reply baseline", 55000) : null;
+  if (baseline) assert.ok(!baseline.error, baseline.error);
+  await draft(longPrompt);
+  const timedSend = performance.now();
+  await click("chat-send");
+  await until(() => evaluate("!document.getElementById('chat-preview').hidden && Boolean(state.chatRun)"),
+    "first visible fragment before chat finishes", 12000);
+  const firstVisible = (performance.now() - timedSend) / 1000;
+  assert.equal(await content("chat-log"), "");
+  await chatResult(() => evaluate("state.chatTurns.length === 1"), "complete streamed reply");
+  const completed = (performance.now() - timedSend) / 1000;
+  assert.equal(await evaluate("document.getElementById('chat-preview').hidden"), true);
+  if (baseline) {
+    assert.equal(await answer(), baseline.text);
+    context.diagnostic(`Long reply: buffered ${baseline.seconds.toFixed(2)} s, first visible ${firstVisible.toFixed(2)} s, complete streamed ${completed.toFixed(2)} s`);
+  }
+
+  const cancelPrompt = "Explica seis métodos detallados para organizar el trabajo de un equipo. Incluye un ejemplo en cada método.";
+  await draft(cancelPrompt);
+  await click("chat-send");
+  await until(() => evaluate("!document.getElementById('chat-preview').hidden && Boolean(state.chatRun)"),
+    "visible fragment before stopping", 12000);
+  const clickedStop = performance.now();
+  await click("chat-stop");
+  await until(async () => (await content("chat-status")).includes("Reply stopped"), "cancellation acknowledgement");
+  if (realChat) context.diagnostic(`Stop to cancellation acknowledgement: ${((performance.now() - clickedStop) / 1000).toFixed(2)} s`);
+  assert.equal(await evaluate("state.chatTurns.length"), 1);
+  assert.equal(await content("chat-preview-label"), "Partial reply");
+  assert.equal(await evaluate("document.getElementById('chat-draft').value"), cancelPrompt);
+  assert.equal(await evaluate("document.getElementById('chat-draft').readOnly"), false);
+  assert.ok(requests.includes("/api/chat/cancel"));
+  if (!realChat) {
+    await evaluate(`document.getElementById('chat-send').click(); document.getElementById('chat-stop').click()`);
+    await until(async () => (await content("chat-status")).includes("Reply stopped"), "stop before stream acknowledgement");
+  }
+  await queueReply("Escribe una frase sobre organización personal.", /\S/);
+  assert.equal(await evaluate("state.chatTurns.length"), 2);
+  await click("chat-reset");
   await draft("Draft to discard on reload");
   await send("Page.reload");
   await until(async () => await content("voice-status") === "Standing by", "saved English setting after reload");
