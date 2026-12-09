@@ -31,6 +31,13 @@ const strings = {
     chatUnavailable: "Falta el motor de chat o su modelo. Ejecuta scripts/setup-llama.ps1.",
     chatBusy: "El modelo local está ocupado. El borrador sigue listo para reenviar.",
     chatFailed: "No pude generar una respuesta. Conservé tu borrador para que puedas reintentar.",
+    speechListen: "Escuchar", speechStop: "Detener audio", speechLanguage: "Idioma de voz",
+    speechLoading: "Preparando audio en este equipo…", speechPlaying: "Reproduciendo audio",
+    speechInvalid: "El texto es demasiado largo o el idioma no está disponible. Prueba con una respuesta más corta.",
+    speechUnavailable: "Falta el modelo de voz o su motor. Consulta la sección de síntesis del README.",
+    speechBusy: "El modelo local está ocupado. Espera a que termine la operación e inténtalo otra vez.",
+    speechTimeout: "La síntesis tardó demasiado. Prueba con una respuesta más corta.",
+    speechFailed: "No pude generar o reproducir el audio. Inténtalo otra vez.",
     newTask: "Nueva tarea", open: "Pendientes", overdue: "Vencidas", completed: "Completadas", focus: "Por atender",
     openBadge: "Pendiente", overdueBadge: "Vencida", completedBadge: "Completada",
     allTasks: "Ver tareas", latestMail: "Último correo",
@@ -92,6 +99,13 @@ const strings = {
     chatUnavailable: "The local chat engine or model is missing. Run scripts/setup-llama.ps1.",
     chatBusy: "The local model is busy. Your draft is ready to resend.",
     chatFailed: "Could not generate a reply. Your draft is ready to retry.",
+    speechListen: "Listen", speechStop: "Stop audio", speechLanguage: "Speech language",
+    speechLoading: "Preparing audio on this computer…", speechPlaying: "Playing audio",
+    speechInvalid: "The text is too long or the language is unavailable. Try a shorter reply.",
+    speechUnavailable: "The speech model or engine is missing. See the speech synthesis section in the README.",
+    speechBusy: "The local model is busy. Wait for the current operation to finish and try again.",
+    speechTimeout: "Speech synthesis took too long. Try a shorter reply.",
+    speechFailed: "Could not generate or play the audio. Try again.",
     newTask: "New task", open: "Pending", overdue: "Overdue", completed: "Completed", focus: "Needs attention",
     openBadge: "Pending", overdueBadge: "Overdue", completedBadge: "Completed",
     allTasks: "View tasks", latestMail: "Latest email",
@@ -158,6 +172,7 @@ let language = readStorage("localStorage", "assistant-language") === "en" ? "en"
 const state = {
   view: "home", voiceStage: "idle", voiceError: null, transcript: null, capture: null,
   chatTurns: [], chatBusy: false, chatStatus: null,
+  speech: null, speechLanguage: null, speechStatus: null,
   tasks: [], loadingTasks: true, taskError: null, taskBusy: false,
   gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null,
   confirmation: null, saving: false, notices: {},
@@ -197,12 +212,12 @@ function notice(id, key, error = false) {
   renderNotices();
 }
 
-async function request(path, body, speechLanguage) {
+async function request(path, body, { speechLanguage, signal, audio = false } = {}) {
   if (!sessionKey) {
     notice("session-notice", "session", true);
     throw new Error("session");
   }
-  const options = { headers: { "X-Assistant-Session": sessionKey }, cache: "no-store" };
+  const options = { headers: { "X-Assistant-Session": sessionKey }, cache: "no-store", signal };
   if (body !== undefined) {
     options.method = "POST";
     options.headers["Content-Type"] = speechLanguage ? "audio/wav" : "application/json";
@@ -211,6 +226,10 @@ async function request(path, body, speechLanguage) {
   }
   let response;
   try { response = await fetch(path, options); } catch { throw new Error("network"); }
+  if (response.ok && audio) {
+    if (response.headers.get("Content-Type") !== "audio/wav") throw new Error("speechFailed");
+    return response.arrayBuffer();
+  }
   const data = await response.json().catch(() => ({ error: "localError" }));
   if (!response.ok) {
     if (data.error === "session" || data.error === "origin") notice("session-notice", data.error, true);
@@ -220,6 +239,7 @@ async function request(path, body, speechLanguage) {
 }
 
 function setView(view, focusTab = false) {
+  if (view !== "chat" && state.view === "chat") stopSpeech();
   state.view = view;
   for (const tab of tabs) {
     const selected = tab.dataset.view === view;
@@ -244,10 +264,74 @@ function renderVoice() {
   byId("voice-review").disabled = state.chatBusy;
   byId("voice-action-label").textContent = translate(stage.action);
   renderChatControls();
+  renderSpeechControls();
 }
 
 function voiceActive() {
   return ["requesting", "listening", "transcribing"].includes(state.voiceStage);
+}
+
+function renderSpeechControls() {
+  byId("speech-controls").hidden = state.chatTurns.length === 0;
+  byId("speech-language").value = state.speechLanguage || language;
+  byId("speech-language").disabled = Boolean(state.speech);
+  byId("speech-stop").hidden = !state.speech;
+  for (const button of byId("chat-log").querySelectorAll(".speech-listen")) {
+    button.disabled = Boolean(state.speech) || state.chatBusy || voiceActive();
+  }
+  const status = byId("speech-status");
+  const message = state.speechStatus ? translate(state.speechStatus.key) : "";
+  if (status.textContent !== message) status.textContent = message;
+  status.classList.toggle("error", Boolean(state.speechStatus?.error));
+}
+
+function stopSpeech() {
+  const playback = state.speech;
+  if (!playback) return;
+  state.speech = null;
+  state.speechStatus = null;
+  playback.controller.abort();
+  if (playback.source) {
+    playback.source.onended = null;
+    playback.source.disconnect();
+  }
+  void playback.context.close().catch(() => {});
+  renderSpeechControls();
+  renderChatControls();
+}
+
+async function listenToReply(text) {
+  if (state.speech || state.chatBusy || voiceActive()) return;
+  let playback;
+  try {
+    playback = { context: new AudioContext(), controller: new AbortController() };
+    state.speech = playback;
+    state.speechStatus = { key: "speechLoading" };
+    renderSpeechControls();
+    renderChatControls();
+    const [wav] = await Promise.all([
+      request("/api/speech/synthesize", { text, language: state.speechLanguage || language },
+        { audio: true, signal: playback.controller.signal }),
+      playback.context.resume(),
+    ]);
+    if (state.speech !== playback) return;
+    const buffer = await playback.context.decodeAudioData(wav);
+    if (state.speech !== playback) return;
+    playback.source = playback.context.createBufferSource();
+    playback.source.buffer = buffer;
+    playback.source.onended = stopSpeech;
+    playback.source.connect(playback.context.destination);
+    playback.source.start();
+    state.speechStatus = { key: "speechPlaying" };
+    renderSpeechControls();
+    renderChatControls();
+  } catch (error) {
+    if (playback && state.speech !== playback) return;
+    stopSpeech();
+    const key = Object.hasOwn(strings[language], error.message) ? error.message : "speechFailed";
+    state.speechStatus = { key, error: true };
+    renderSpeechControls();
+  }
 }
 
 function renderChatControls() {
@@ -260,7 +344,8 @@ function renderChatControls() {
   if (status.textContent !== message) status.textContent = message;
   status.classList.toggle("error", Boolean(detail?.error));
   draft.readOnly = state.chatBusy;
-  byId("chat-send").disabled = state.chatBusy || voiceActive() || tooLong || !draft.value.trim();
+  const synthesizing = state.speechStatus?.key === "speechLoading";
+  byId("chat-send").disabled = state.chatBusy || voiceActive() || synthesizing || tooLong || !draft.value.trim();
   byId("chat-reset").hidden = state.chatTurns.length === 0;
   byId("chat-reset").disabled = state.chatBusy;
 }
@@ -274,9 +359,16 @@ function renderChat() {
   log.replaceChildren(...messages.map(([role, label, text]) => {
     const item = element("div", `chat-message ${role}`);
     item.append(element("strong", null, translate(label)), element("p", null, text));
+    if (role === "assistant") {
+      const button = element("button", "button speech-listen", translate("speechListen"));
+      button.type = "button";
+      button.addEventListener("click", () => void listenToReply(text));
+      item.append(button);
+    }
     return item;
   }));
   renderChatControls();
+  renderSpeechControls();
 }
 
 function reviewTranscript() {
@@ -385,7 +477,7 @@ async function finishCapture(capture) {
   renderVoice();
   try {
     const wav = await encodeVoiceWav(capture);
-    const data = await request("/api/voice/transcribe", wav, capture.language);
+    const data = await request("/api/voice/transcribe", wav, { speechLanguage: capture.language });
     state.transcript = { text: data.text, language: capture.language };
     state.voiceStage = "response";
     renderVoice();
@@ -395,6 +487,7 @@ async function finishCapture(capture) {
 }
 
 async function startCapture() {
+  stopSpeech();
   const capture = { language, chunks: [], length: 0 };
   state.capture = capture;
   state.voiceError = null;
@@ -744,12 +837,21 @@ byId("chat-draft").addEventListener("input", () => {
 byId("chat-form").addEventListener("submit", sendChat);
 byId("chat-reset").addEventListener("click", () => {
   if (state.chatBusy) return;
+  stopSpeech();
+  state.speechStatus = null;
   state.chatTurns = [];
   state.chatStatus = null;
   renderChat();
   byId("chat-draft").focus();
 });
-window.addEventListener("pagehide", cancelCapture);
+byId("speech-language").addEventListener("change", (event) => {
+  state.speechLanguage = event.target.value;
+});
+byId("speech-stop").addEventListener("click", stopSpeech);
+window.addEventListener("pagehide", () => {
+  stopSpeech();
+  cancelCapture();
+});
 byId("task-filter").addEventListener("change", renderTasks);
 byId("refresh-tasks").addEventListener("click", loadTasks);
 byId("connect-gmail").addEventListener("click", () => gmailOperation("connect"));

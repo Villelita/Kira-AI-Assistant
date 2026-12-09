@@ -76,3 +76,7 @@ Portable Windows x64 `whisper.cpp` b5907 transcribed the public evaluation input
 ## Phase 4 dashboard conversation
 
 Windows application control blocked the `llama-server-impl.dll` library in the b13045 distribution on this host. The bundled `llama-tokenize` and `llama-completion` programs ran without a policy change. Edge displayed two short Qwen replies after 2.56 and 2.80 seconds on the six-thread CPU configuration. The dashboard rejects overlapping chat and transcription requests within its process. Peak memory and concurrent engine resource use remain unmeasured. [Dashboard chat evaluation](DASHBOARD_CHAT_EVALUATION.md)
+
+## Phase 4 local speech synthesis
+
+The Sherpa ONNX 2.0.4 Windows x64 package loaded with CPython 3.12.16. The 128,774,318-byte Supertonic 3 INT8 archive produced 44,100 Hz mono audio on two CPU threads. In one Edge run, Listen started browser playback after 2.84 seconds in Spanish and 2.99 seconds in English. The dashboard shares its inference slot between synthesis, transcription, and chat. [Speech synthesis evaluation](SPEECH_SYNTHESIS_EVALUATION.md)

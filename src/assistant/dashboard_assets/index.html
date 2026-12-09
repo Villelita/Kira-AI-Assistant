@@ -119,6 +119,15 @@
             <p data-text="chatHelp">La conversación se conserva en esta pestaña.</p>
             <button id="chat-reset" type="button" class="button" data-text="chatReset" hidden>Nueva conversación</button>
           </div>
+          <div id="speech-controls" class="speech-controls" hidden>
+            <label for="speech-language" data-text="speechLanguage">Idioma de voz</label>
+            <select id="speech-language">
+              <option value="es" lang="es">Español</option>
+              <option value="en" lang="en">English</option>
+            </select>
+            <button id="speech-stop" type="button" class="button" data-text="speechStop" hidden>Detener audio</button>
+            <p id="speech-status" class="muted" role="status"></p>
+          </div>
           <div id="chat-log" class="chat-log" role="log" data-aria="chatLog" aria-label="Conversación local" hidden></div>
           <form id="chat-form">
             <label for="chat-draft" data-text="chatDraft">Tu mensaje</label>

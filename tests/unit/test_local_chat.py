@@ -112,6 +112,7 @@ class ConsoleInferenceTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), counted_prompt)
             self.assertEqual(command[command.index("--n-gpu-layers") + 1], "0")
             self.assertEqual(command[command.index("--n-predict") + 1], "256")
+            self.assertEqual(command[command.index("--color") + 1], "off")
             return subprocess.CompletedProcess(command, 0, "México. [end of text]\n".encode())
 
         pieces = []

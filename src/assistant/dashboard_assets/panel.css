@@ -151,6 +151,12 @@ form button { justify-self: start; margin-top: 4px; }
 .chat-message.user { background: var(--tint); }
 .chat-message strong { display: block; color: var(--primary); font-size: .84rem; margin-bottom: 4px; }
 .chat-message p { white-space: pre-wrap; }
+.chat-message .speech-listen { margin-top: 8px; }
+.speech-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.speech-controls label { color: var(--muted); font-size: .85rem; }
+#speech-status { flex-basis: 100%; }
+#speech-status:empty { display: none; }
+#speech-status.error { color: var(--warning); }
 #chat-status:empty { display: none; }
 #chat-status.error { color: var(--warning); }
 select { max-width: 100%; font-size: .87rem; }

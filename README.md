@@ -20,7 +20,7 @@ Double-click `scripts/open-dashboard.cmd` in File Explorer, or run it from the p
 
 The dashboard opens in your browser on this computer. The start screen pairs a voice console with **Overview**, **Tasks**, **Gmail**, and **Chat** tabs. **Overview** shows task counts, the first two active tasks, and a shortcut to the most recent email when Gmail is connected. **Tasks** lets you create, filter, and complete the tasks stored in the same local database used by the CLI. **Gmail** lets you authorize read access, choose a recent message, review its summary and suggested tasks, and confirm a save.
 
-Select **Record voice** (**Grabar voz**), allow microphone access in Edge or Chrome, and speak for up to 20 seconds. Select **Stop and transcribe** to see the text, or **Cancel** to discard the recording. The panel uses the interface language selected when you start recording. Select **Review before sending** to copy the text into **Chat**, edit it, and select **Send** to get a local text reply. You can type messages directly in **Chat** and ask follow-up questions. Reloading or closing the page clears the conversation. Spoken replies are a later milestone.
+Select **Record voice** (**Grabar voz**), allow microphone access in Edge or Chrome, and speak for up to 20 seconds. Select **Stop and transcribe** to see the text, or **Cancel** to discard the recording. The panel uses the interface language selected when you start recording. Select **Review before sending** to copy the text into **Chat**, edit it, and select **Send** to get a local text reply. You can type messages directly in **Chat** and ask follow-up questions. Reloading or closing the page clears the conversation.
 
 On a fresh checkout, prepare the portable speech and chat engines and their models once. The setup scripts verify the downloads with SHA-256 and keep the files under `.local`.
 
@@ -32,6 +32,18 @@ On a fresh checkout, prepare the portable speech and chat engines and their mode
 See [local speech evaluation](docs/VOICE_EVALUATION.md) and [dashboard chat evaluation](docs/DASHBOARD_CHAT_EVALUATION.md) for the tested setup, measured results, and reproduction commands.
 
 Use **English** or **Español** in the top bar to change the interface language. The browser remembers the preference for the dashboard address. Leave the launcher window open while using the dashboard. Close it or press Ctrl+C inside it to stop the dashboard and clear its Gmail session. [Dashboard evaluation](docs/DASHBOARD_EVALUATION.md)
+
+### Listen to a chat reply
+
+From the project root, use the existing `.venv` and install the optional speech engine and verified model.
+
+```powershell
+$env:UV_CACHE_DIR = Join-Path (Get-Location) '.uv-cache'
+uv sync --locked --inexact --no-python-downloads --group tts --no-build --python .\.venv\Scripts\python.exe
+& .\scripts\setup-supertonic.ps1
+```
+
+Choose **Speech language** (**Idioma de voz**) in **Chat** and select **Listen** (**Escuchar**) below a reply. Choose **Stop audio** to end playback. Starting a recording or leaving the Chat tab also ends playback. The model runs locally on CPU, and the dashboard keeps the audio in memory. [Speech synthesis evaluation](docs/SPEECH_SYNTHESIS_EVALUATION.md)
 
 ## Run the local text assistant
 

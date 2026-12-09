@@ -12,6 +12,8 @@ from unittest.mock import patch
 from src.assistant.chat import CONTEXT_TOKENS, Completion, InferenceError, InferenceUnavailable
 from src.assistant.dashboard import _MAX_CHAT_BYTES, Dashboard, _DashboardRequest
 from src.assistant.gmail import GMAIL_READ_SCOPE, InboxEntry
+from src.assistant.speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
+from src.assistant.speech import LocalSpeech, SpeechError
 from src.assistant.tasks import TaskStore
 from src.assistant.voice import MAX_AUDIO_BYTES, MAX_SECONDS, VoiceError
 
@@ -57,9 +59,12 @@ class DashboardTests(unittest.TestCase):
         _DashboardRequest(client, ("127.0.0.1", 0), self.server)
         response = http.client.HTTPResponse(_InMemorySocket(client.output.getvalue()))
         response.begin()
-        body = response.read().decode("utf-8")
-        if response.getheader("Content-Type", "").startswith("application/json"):
+        body = response.read()
+        mime = response.getheader("Content-Type", "")
+        if mime.startswith("application/json"):
             body = json.loads(body)
+        elif mime != "audio/wav":
+            body = body.decode("utf-8")
         return response.status, body, dict(response.getheaders())
 
     def post(self, path, data):
@@ -135,6 +140,38 @@ class DashboardTests(unittest.TestCase):
                 with self.subTest(payload_type=type(payload)):
                     self.assertEqual(self.post("/api/chat", payload), (400, {"error": "chatInvalid"}))
             model.assert_not_called()
+
+    def test_speech_returns_audio_only_for_an_authorized_request(self):
+        path = "/api/speech/synthesize"
+        payload = {"text": "Hola", "language": "es"}
+        with patch.object(self.server.panel.speech, "synthesize", return_value=b"synthetic_wav") as synthesize:
+            for options, status in (
+                ({"authenticated": False}, 401),
+                ({"headers": {"Origin": "https://example.invalid"}}, 403),
+                ({"headers": {"Content-Length": MAX_SPEECH_REQUEST_BYTES + 1}}, 400),
+            ):
+                self.assertEqual(self.request(path, method="POST", data=payload, **options)[0], status)
+            synthesize.assert_not_called()
+            status, audio, headers = self.request(path, method="POST", data=payload)
+            self.assertEqual((status, audio), (200, b"synthetic_wav"))
+            self.assertEqual(headers["Content-Type"], "audio/wav")
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            synthesize.assert_called_once_with("Hola", "es")
+        self.assertFalse(self.database.exists())
+
+    def test_speech_reports_invalid_requests_missing_assets_and_contention(self):
+        path = "/api/speech/synthesize"
+        payload = {"text": "Hello", "language": "en"}
+        with patch.object(LocalSpeech, "ready", return_value=False) as ready:
+            self.assertEqual(self.post(path, {**payload, "language": "fr"}), (400, {"error": "speechInvalid"}))
+            with self.server.panel._inference_lock:
+                self.assertEqual(self.post(path, payload), (409, {"error": "speechBusy"}))
+            ready.assert_not_called()
+            self.assertEqual(self.post(path, payload), (503, {"error": "speechUnavailable"}))
+            ready.assert_called_once()
+        with patch.object(self.server.panel.speech, "synthesize", side_effect=SpeechError("speechTimeout")):
+            self.assertEqual(self.post(path, payload), (504, {"error": "speechTimeout"}))
+            self.assertFalse(self.server.panel._inference_lock.locked())
 
     def test_chat_reuses_conversation_policy_with_only_the_supplied_turns(self):
         payload = {"prompt": " ¿Qué color? ", "turns": [{"user": "Es azul.", "assistant": "Entendido."}]}

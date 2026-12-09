@@ -28,6 +28,8 @@ from .llama import LOCAL_ROOT, LOOPBACK, LocalLlamaCompletion
 from .mail import MailError, inspect_mime
 from .mail_summary import summarize_mail
 from .reminders import ReminderError, absolute_deadline
+from .speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
+from .speech import LocalSpeech, SpeechError
 from .tasks import Task, TaskError, TaskStore
 from .voice import LANGUAGES, MAX_AUDIO_BYTES, MAX_SECONDS, LocalWhisper, VoiceError
 
@@ -85,6 +87,7 @@ class Dashboard:
         self.database = database
         self.client_config = client_config
         self.voice = LocalWhisper()
+        self.speech = LocalSpeech()
         self._inference_lock = Lock()
         self._gmail_lock = Lock()
         self._inbox: GmailInbox | None = None
@@ -108,6 +111,22 @@ class Dashboard:
                 "voiceUnavailable": HTTPStatus.SERVICE_UNAVAILABLE,
                 "voiceTimeout": HTTPStatus.GATEWAY_TIMEOUT,
             }.get(code, HTTPStatus.INTERNAL_SERVER_ERROR)
+            raise PanelError(status, code) from None
+        finally:
+            self._inference_lock.release()
+
+    def synthesize(self, payload: dict) -> bytes:
+        if not self._inference_lock.acquire(blocking=False):
+            raise PanelError(HTTPStatus.CONFLICT, "speechBusy")
+        try:
+            return self.speech.synthesize(payload.get("text"), payload.get("language"))
+        except SpeechError as error:
+            code = str(error)
+            status = {
+                "speechInvalid": HTTPStatus.BAD_REQUEST,
+                "speechUnavailable": HTTPStatus.SERVICE_UNAVAILABLE,
+                "speechTimeout": HTTPStatus.GATEWAY_TIMEOUT,
+            }.get(code, HTTPStatus.BAD_GATEWAY)
             raise PanelError(status, code) from None
         finally:
             self._inference_lock.release()
@@ -345,6 +364,9 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, route())
                 return
         if self.command == "POST":
+            if self.path == "/api/speech/synthesize":
+                self._send(HTTPStatus.OK, panel.synthesize(self._read_json(MAX_SPEECH_REQUEST_BYTES)), "audio/wav")
+                return
             if self.path == "/api/chat":
                 self._json(HTTPStatus.OK, panel.chat(self._read_json(_MAX_CHAT_BYTES)))
                 return

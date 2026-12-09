@@ -301,7 +301,7 @@ class LocalLlamaCompletion:
                 "--binary-file", str(prompt_file), "--n-predict", str(max_tokens),
                 "--ctx-size", str(CONTEXT_TOKENS), "--threads", str(THREADS), "--threads-batch", str(THREADS),
                 "--n-gpu-layers", "0", "--temp", "0", "--seed", str(GENERATION_SEED), "--no-warmup",
-                "--no-display-prompt", "--no-conversation", "--no-escape", "--no-context-shift",
+                "--color", "off", "--no-display-prompt", "--no-conversation", "--no-escape", "--no-context-shift",
             ], timeout=45)
         try:
             text = result.decode("utf-8").strip().removesuffix("[end of text]").strip()
