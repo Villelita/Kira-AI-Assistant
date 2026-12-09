@@ -24,6 +24,8 @@ const strings = {
     chatReset: "Nueva conversación", chatLog: "Conversación local", chatDraft: "Tu mensaje",
     chatPlaceholder: "Escribe tu mensaje o revisa la transcripción.", chatSend: "Enviar",
     chatUser: "Tú", chatAssistant: "Asistente", chatGenerating: "Generando respuesta en este equipo…",
+    chatStop: "Detener", chatStopping: "Deteniendo la respuesta…", chatCancelled: "Respuesta detenida. Puedes editar o reenviar tu mensaje.",
+    chatPartial: "Respuesta parcial",
     chatDraftExists: "Ya tienes un borrador. Envíalo o vacía el campo para cargar la transcripción.",
     chatVoiceBusy: "Termina o cancela la grabación antes de enviar.",
     chatInvalid: "Escribe un mensaje de hasta 1500 caracteres.",
@@ -92,6 +94,8 @@ const strings = {
     chatReset: "New conversation", chatLog: "Local conversation", chatDraft: "Your message",
     chatPlaceholder: "Write your message or review the transcript.", chatSend: "Send",
     chatUser: "You", chatAssistant: "Assistant", chatGenerating: "Generating a reply on this computer…",
+    chatStop: "Stop", chatStopping: "Stopping the reply…", chatCancelled: "Reply stopped. You can edit or resend your message.",
+    chatPartial: "Partial reply",
     chatDraftExists: "You already have a draft. Send it or clear the field to load the transcript.",
     chatVoiceBusy: "Finish or cancel the recording before sending.",
     chatInvalid: "Enter a message of up to 1,500 characters.",
@@ -171,7 +175,7 @@ let language = readStorage("localStorage", "assistant-language") === "en" ? "en"
 
 const state = {
   view: "home", voiceStage: "idle", voiceError: null, transcript: null, capture: null,
-  chatTurns: [], chatBusy: false, chatStatus: null,
+  chatTurns: [], chatRun: null, chatStatus: null, chatPreview: "",
   speech: null, speechLanguage: null, speechStatus: null,
   tasks: [], loadingTasks: true, taskError: null, taskBusy: false,
   gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null,
@@ -212,12 +216,12 @@ function notice(id, key, error = false) {
   renderNotices();
 }
 
-async function request(path, body, { speechLanguage, signal, audio = false } = {}) {
+async function request(path, body, { speechLanguage, signal, audio = false, stream = false, keepalive = false } = {}) {
   if (!sessionKey) {
     notice("session-notice", "session", true);
     throw new Error("session");
   }
-  const options = { headers: { "X-Assistant-Session": sessionKey }, cache: "no-store", signal };
+  const options = { headers: { "X-Assistant-Session": sessionKey }, cache: "no-store", signal, keepalive };
   if (body !== undefined) {
     options.method = "POST";
     options.headers["Content-Type"] = speechLanguage ? "audio/wav" : "application/json";
@@ -229,6 +233,12 @@ async function request(path, body, { speechLanguage, signal, audio = false } = {
   if (response.ok && audio) {
     if (response.headers.get("Content-Type") !== "audio/wav") throw new Error("speechFailed");
     return response.arrayBuffer();
+  }
+  if (response.ok && stream) {
+    if (!response.body || !response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) {
+      throw new Error("chatFailed");
+    }
+    return response.body;
   }
   const data = await response.json().catch(() => ({ error: "localError" }));
   if (!response.ok) {
@@ -258,10 +268,10 @@ function renderVoice() {
   caption.textContent = state.transcript?.text ?? translate(state.voiceError || stage.caption, state.capture?.maxSeconds);
   if (state.transcript) caption.lang = state.transcript.language;
   else caption.removeAttribute("lang");
-  byId("voice-action").disabled = state.chatBusy || ["requesting", "transcribing"].includes(state.voiceStage);
+  byId("voice-action").disabled = Boolean(state.chatRun) || ["requesting", "transcribing"].includes(state.voiceStage);
   byId("voice-cancel").hidden = !["requesting", "listening"].includes(state.voiceStage);
   byId("voice-review").hidden = !state.transcript;
-  byId("voice-review").disabled = state.chatBusy;
+  byId("voice-review").disabled = Boolean(state.chatRun);
   byId("voice-action-label").textContent = translate(stage.action);
   renderChatControls();
   renderSpeechControls();
@@ -277,7 +287,7 @@ function renderSpeechControls() {
   byId("speech-language").disabled = Boolean(state.speech);
   byId("speech-stop").hidden = !state.speech;
   for (const button of byId("chat-log").querySelectorAll(".speech-listen")) {
-    button.disabled = Boolean(state.speech) || state.chatBusy || voiceActive();
+    button.disabled = Boolean(state.speech || state.chatRun) || voiceActive();
   }
   const status = byId("speech-status");
   const message = state.speechStatus ? translate(state.speechStatus.key) : "";
@@ -301,7 +311,7 @@ function stopSpeech() {
 }
 
 async function listenToReply(text) {
-  if (state.speech || state.chatBusy || voiceActive()) return;
+  if (state.speech || state.chatRun || voiceActive()) return;
   let playback;
   try {
     playback = { context: new AudioContext(), controller: new AbortController() };
@@ -343,11 +353,20 @@ function renderChatControls() {
   const message = key ? translate(key) : "";
   if (status.textContent !== message) status.textContent = message;
   status.classList.toggle("error", Boolean(detail?.error));
-  draft.readOnly = state.chatBusy;
+  const busy = Boolean(state.chatRun);
+  draft.readOnly = busy;
   const synthesizing = state.speechStatus?.key === "speechLoading";
-  byId("chat-send").disabled = state.chatBusy || voiceActive() || synthesizing || tooLong || !draft.value.trim();
+  byId("chat-send").disabled = busy || voiceActive() || synthesizing || tooLong || !draft.value.trim();
+  byId("chat-stop").hidden = !busy;
+  byId("chat-stop").disabled = Boolean(state.chatRun?.stopRequested);
   byId("chat-reset").hidden = state.chatTurns.length === 0;
-  byId("chat-reset").disabled = state.chatBusy;
+  byId("chat-reset").disabled = busy;
+}
+
+function renderChatPreview() {
+  byId("chat-preview").hidden = !state.chatPreview;
+  byId("chat-preview-label").textContent = translate(state.chatRun ? "chatAssistant" : "chatPartial");
+  byId("chat-preview-text").textContent = state.chatPreview;
 }
 
 function renderChat() {
@@ -368,11 +387,12 @@ function renderChat() {
     return item;
   }));
   renderChatControls();
+  renderChatPreview();
   renderSpeechControls();
 }
 
 function reviewTranscript() {
-  if (!state.transcript || state.chatBusy) return;
+  if (!state.transcript || state.chatRun) return;
   const draft = byId("chat-draft");
   setView("chat");
   if (draft.value.trim()) state.chatStatus = { key: "chatDraftExists" };
@@ -384,6 +404,60 @@ function reviewTranscript() {
   draft.focus();
 }
 
+async function cancelChat(run) {
+  if (!run.started || run.cancelSent) return;
+  run.cancelSent = true;
+  try {
+    await request("/api/chat/cancel", { id: run.id }, { keepalive: true });
+  } catch {
+    run.controller.abort();
+  }
+}
+
+function stopChat() {
+  const run = state.chatRun;
+  if (!run || run.stopRequested) return;
+  run.stopRequested = true;
+  state.chatStatus = { key: "chatStopping" };
+  renderChatControls();
+  void cancelChat(run);
+}
+
+async function readChatReply(body, run) {
+  const reader = body.pipeThrough(new TextDecoderStream("utf-8", { fatal: true })).getReader();
+  let pending = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) throw new Error("chatFailed");
+      const lines = (pending + value).split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (!run.started) {
+          if (event.type !== "started") throw new Error("chatFailed");
+          run.started = true;
+          if (run.stopRequested) void cancelChat(run);
+        } else if (event.type === "delta" && typeof event.text === "string") {
+          if (!run.stopRequested) {
+            state.chatPreview += event.text;
+            renderChatPreview();
+          }
+        } else if (event.type === "done" && typeof event.text === "string" && event.text.trim()) {
+          return event.text;
+        } else if (event.type === "cancelled") {
+          return null;
+        } else {
+          throw new Error(event.type === "error" ? event.error || "chatFailed" : "chatFailed");
+        }
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 async function sendChat(event) {
   event.preventDefault();
   if (byId("chat-send").disabled) return;
@@ -392,18 +466,29 @@ async function sendChat(event) {
   const turns = state.chatTurns.slice(-3).map(({ user, assistant }) => ({
     user, assistant: Array.from(assistant).slice(0, 4096).join(""),
   }));
-  state.chatBusy = true;
+  const run = { id: crypto.randomUUID().replaceAll("-", ""), controller: new AbortController() };
+  state.chatRun = run;
+  state.chatPreview = "";
   state.chatStatus = { key: "chatGenerating" };
+  renderChatPreview();
   renderVoice();
   try {
-    const data = await request("/api/chat", { prompt, turns });
-    state.chatTurns.push({ user: prompt, assistant: data.text });
-    draft.value = "";
-    state.chatStatus = null;
+    const stream = await request("/api/chat/stream", { prompt, turns, id: run.id },
+      { stream: true, signal: run.controller.signal });
+    const reply = await readChatReply(stream, run);
+    if (reply === null) {
+      state.chatStatus = { key: "chatCancelled" };
+    } else {
+      state.chatTurns.push({ user: prompt, assistant: reply });
+      state.chatPreview = "";
+      draft.value = "";
+      state.chatStatus = null;
+    }
   } catch (error) {
-    state.chatStatus = { key: error.message, error: true };
+    const key = Object.hasOwn(strings[language], error.message) ? error.message : "chatFailed";
+    state.chatStatus = { key, error: true };
   } finally {
-    state.chatBusy = false;
+    state.chatRun = null;
     renderVoice();
     renderChat();
   }
@@ -831,15 +916,19 @@ byId("voice-action").addEventListener("click", () => {
 byId("voice-cancel").addEventListener("click", cancelCapture);
 byId("voice-review").addEventListener("click", reviewTranscript);
 byId("chat-draft").addEventListener("input", () => {
+  state.chatPreview = "";
   state.chatStatus = null;
+  renderChatPreview();
   renderChatControls();
 });
 byId("chat-form").addEventListener("submit", sendChat);
+byId("chat-stop").addEventListener("click", stopChat);
 byId("chat-reset").addEventListener("click", () => {
-  if (state.chatBusy) return;
+  if (state.chatRun) return;
   stopSpeech();
   state.speechStatus = null;
   state.chatTurns = [];
+  state.chatPreview = "";
   state.chatStatus = null;
   renderChat();
   byId("chat-draft").focus();
@@ -849,6 +938,11 @@ byId("speech-language").addEventListener("change", (event) => {
 });
 byId("speech-stop").addEventListener("click", stopSpeech);
 window.addEventListener("pagehide", () => {
+  const run = state.chatRun;
+  if (run) {
+    void cancelChat(run);
+    run.controller.abort();
+  }
   stopSpeech();
   cancelCapture();
 });

@@ -80,3 +80,7 @@ Windows application control blocked the `llama-server-impl.dll` library in the b
 ## Phase 4 local speech synthesis
 
 The Sherpa ONNX 2.0.4 Windows x64 package loaded with CPython 3.12.16. The 128,774,318-byte Supertonic 3 INT8 archive produced 44,100 Hz mono audio on two CPU threads. In one Edge run, Listen started browser playback after 2.84 seconds in Spanish and 2.99 seconds in English. The dashboard shares its inference slot between synthesis, transcription, and chat. [Speech synthesis evaluation](SPEECH_SYNTHESIS_EVALUATION.md)
+
+## Phase 4 streaming chat replies
+
+On the existing six-thread CPU configuration with Qwen2.5-1.5B-Instruct Q4_K_M, Edge showed the first fragment of one long reply in 2.39 seconds. The full streamed reply arrived in 12.47 seconds, compared with 12.27 seconds for the same buffered prompt. The cancellation status appeared 0.23 seconds after Stop in that test. [Chat streaming evaluation](CHAT_STREAMING_EVALUATION.md)

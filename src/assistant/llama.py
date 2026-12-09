@@ -6,14 +6,18 @@ import os
 import secrets
 import socket
 import subprocess
+from codecs import getincrementaldecoder
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
+from io import BufferedReader
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from queue import Empty, Queue
+from tempfile import TemporaryDirectory, TemporaryFile
+from threading import Event, Thread
 from time import monotonic, sleep
 from typing import Any, Self
 
-from .chat import CONTEXT_TOKENS, Completion, InferenceError, InferenceUnavailable, Message
+from .chat import CONTEXT_TOKENS, Completion, GenerationCancelled, InferenceError, InferenceUnavailable, Message
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -247,10 +251,106 @@ class LocalLlama(LlamaServer):
         raise InferenceError("The response stream ended before the answer was complete.")
 
 
+def _read_console(output: BufferedReader, blocks: Queue[bytes | OSError | None]) -> None:
+    try:
+        while block := output.read1(4096):
+            blocks.put(block)
+    except OSError as error:
+        blocks.put(error)
+    finally:
+        blocks.put(None)
+
+
+def _run_cancellable_console(
+    command: list[str], cwd: Path, environment: dict[str, str], creation_flags: int,
+    timeout: int, cancel: Event, prompt: bytes | None, consume: Callable[[bytes], None] | None,
+) -> subprocess.CompletedProcess[bytes]:
+    deadline = monotonic() + timeout
+
+    def wait_interval() -> float:
+        if cancel.is_set():
+            raise GenerationCancelled
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(command, timeout)
+        return min(remaining, 0.05)
+
+    with ExitStack() as stack:
+        stdin = subprocess.DEVNULL
+        if prompt is not None:
+            stdin = stack.enter_context(TemporaryFile())
+            stdin.write(prompt)
+            stdin.seek(0)
+        wait_interval()
+        process = stack.enter_context(subprocess.Popen(
+            command, cwd=cwd, env=environment, stdin=stdin, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, creationflags=creation_flags,
+        ))
+        assert process.stdout is not None
+        blocks: Queue[bytes | OSError | None] = Queue()
+        reader = Thread(target=_read_console, args=(process.stdout, blocks))
+        reader.start()
+        output: list[bytes] = []
+        try:
+            while True:
+                try:
+                    block = blocks.get(timeout=wait_interval())
+                except Empty:
+                    continue
+                if block is None:
+                    break
+                if isinstance(block, OSError):
+                    raise block
+                output.append(block)
+                if consume is not None:
+                    consume(block)
+            while process.poll() is None:
+                cancel.wait(wait_interval())
+            if cancel.is_set():
+                raise GenerationCancelled
+            return subprocess.CompletedProcess(command, process.returncode, b"".join(output))
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            reader.join()
+
+
+class _ConsolePreview:
+    """Decode partial UTF-8 while holding a possible console end marker."""
+
+    marker = " [end of text]"
+
+    def __init__(self, emit: Callable[[str], None]) -> None:
+        self.emit = emit
+        self.decoder = getincrementaldecoder("utf-8")()
+        self.pending = ""
+        self.started = False
+
+    def consume(self, block: bytes) -> None:
+        self.pending += self.decoder.decode(block)
+        trimmed = self.pending.rstrip()
+        if trimmed.endswith(self.marker):
+            split = len(trimmed) - len(self.marker)
+        else:
+            split = len(self.pending)
+            for size in range(min(len(self.pending), len(self.marker) - 1), 0, -1):
+                if self.pending.endswith(self.marker[:size]):
+                    split -= size
+                    break
+        text, self.pending = self.pending[:split], self.pending[split:]
+        if not self.started:
+            text = text.lstrip()
+        if text:
+            self.emit(text)
+            self.started = True
+
+
 class LocalLlamaCompletion:
     """One-shot Qwen conversation inference using the portable console tools."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, cancel: Event | None = None) -> None:
+        self.cancel = cancel
         self.tokenizer = SERVER_PATH.with_name("llama-tokenize.exe")
         self.generator = SERVER_PATH.with_name("llama-completion.exe")
         if not all(path.is_file() for path in (self.tokenizer, self.generator, MODEL_PATH)):
@@ -263,17 +363,26 @@ class LocalLlamaCompletion:
                  for message in messages]
         return ("".join(parts) + "<|im_start|>assistant\n").encode("utf-8")
 
-    @staticmethod
-    def _run(executable: Path, options: list[str], *, timeout: int, prompt: bytes | None = None) -> bytes:
+    def _run(
+        self, executable: Path, options: list[str], *, timeout: int, prompt: bytes | None = None,
+        consume: Callable[[bytes], None] | None = None,
+    ) -> bytes:
         system_variables = {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP"}
         environment = {key: value for key, value in os.environ.items() if key.upper() in system_variables}
+        command = [str(executable), "--model", str(MODEL_PATH), *options]
+        creation_flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         try:
-            result = subprocess.run(
-                [str(executable), "--model", str(MODEL_PATH), *options], cwd=executable.parent, env=environment,
-                input=prompt, stdin=subprocess.DEVNULL if prompt is None else None,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            )
+            if self.cancel is not None:
+                result = _run_cancellable_console(command, executable.parent, environment, creation_flags,
+                                                 timeout, self.cancel, prompt, consume)
+            else:
+                result = subprocess.run(
+                    command, cwd=executable.parent, env=environment,
+                    input=prompt, stdin=subprocess.DEVNULL if prompt is None else None,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, creationflags=creation_flags,
+                )
+        except UnicodeError as error:
+            raise InferenceError("The local model returned invalid UTF-8.") from error
         except (OSError, subprocess.TimeoutExpired) as error:
             raise InferenceError("The local console engine failed or timed out.") from error
         if result.returncode:
@@ -294,6 +403,7 @@ class LocalLlamaCompletion:
     def complete(
         self, messages: list[Message], max_tokens: int, emit: Callable[[str], None]
     ) -> Completion:
+        preview = _ConsolePreview(emit) if self.cancel is not None else None
         with TemporaryDirectory(prefix="assistant-chat-") as directory:
             prompt_file = Path(directory) / "prompt.txt"
             prompt_file.write_bytes(self._prompt(messages))
@@ -302,12 +412,14 @@ class LocalLlamaCompletion:
                 "--ctx-size", str(CONTEXT_TOKENS), "--threads", str(THREADS), "--threads-batch", str(THREADS),
                 "--n-gpu-layers", "0", "--temp", "0", "--seed", str(GENERATION_SEED), "--no-warmup",
                 "--color", "off", "--no-display-prompt", "--no-conversation", "--no-escape", "--no-context-shift",
-            ], timeout=45)
+                "--simple-io",
+            ], timeout=45, consume=preview.consume if preview is not None else None)
         try:
             text = result.decode("utf-8").strip().removesuffix("[end of text]").strip()
         except UnicodeError as error:
             raise InferenceError("The local model returned invalid UTF-8.") from error
         if not text:
             raise InferenceError("The local model returned an empty answer.")
-        emit(text)
+        if preview is None:
+            emit(text)
         return Completion(text, None)

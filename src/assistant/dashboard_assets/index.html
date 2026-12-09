@@ -129,10 +129,17 @@
             <p id="speech-status" class="muted" role="status"></p>
           </div>
           <div id="chat-log" class="chat-log" role="log" data-aria="chatLog" aria-label="Conversación local" hidden></div>
+          <div id="chat-preview" class="chat-message assistant chat-preview" hidden>
+            <strong id="chat-preview-label">Asistente</strong>
+            <p id="chat-preview-text"></p>
+          </div>
           <form id="chat-form">
             <label for="chat-draft" data-text="chatDraft">Tu mensaje</label>
             <textarea id="chat-draft" name="prompt" rows="4" maxlength="1500" autocomplete="off" required data-placeholder="chatPlaceholder" placeholder="Escribe tu mensaje o revisa la transcripción."></textarea>
-            <button id="chat-send" class="button primary" type="submit" data-text="chatSend" disabled>Enviar</button>
+            <div class="actions">
+              <button id="chat-send" class="button primary" type="submit" data-text="chatSend" disabled>Enviar</button>
+              <button id="chat-stop" class="button" type="button" data-text="chatStop" hidden>Detener</button>
+            </div>
             <p id="chat-status" class="muted" role="status"></p>
           </form>
         </section>

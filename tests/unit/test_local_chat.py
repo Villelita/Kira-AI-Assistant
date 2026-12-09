@@ -2,16 +2,21 @@ import io
 import json
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
+from threading import Event
+from time import perf_counter
 from unittest.mock import patch
 
 from src.assistant.__main__ import main
-from src.assistant.chat import CONTEXT_TOKENS, REPLY_TOKENS, Completion, InferenceError, InferenceUnavailable, Turn, respond
+from src.assistant.chat import (
+    CONTEXT_TOKENS, REPLY_TOKENS, Completion, GenerationCancelled, InferenceError, InferenceUnavailable, Turn, respond,
+)
 from src.assistant.history import History, HistoryError
-from src.assistant.llama import LocalLlama, LocalLlamaCompletion
+from src.assistant.llama import LocalLlama, LocalLlamaCompletion, _ConsolePreview, _run_cancellable_console
 
 
 class FakeEngine:
@@ -93,6 +98,30 @@ class ConsoleInferenceTests(unittest.TestCase):
     def test_console_requires_both_tools_and_model(self):
         with self.assertRaises(InferenceUnavailable):
             LocalLlamaCompletion()
+
+    def test_console_preview_streams_split_utf8_and_holds_the_terminal_marker(self):
+        pieces = []
+        preview = _ConsolePreview(pieces.append)
+        preview.consume(b"  M\xc3")
+        self.assertEqual(pieces, ["M"])
+        for block in (b"\xa9xico [en", b"d of text] is literal.", b" [end of", b" text]\r\n", b"\r\n"):
+            preview.consume(block)
+        self.assertEqual("".join(pieces), "México [end of text] is literal.")
+
+    def test_console_cancellation_interrupts_a_process_waiting_between_fragments(self):
+        cancel = Event()
+        blocks = []
+
+        def emit(block):
+            blocks.append(block)
+            cancel.set()
+
+        start = perf_counter()
+        program = "import sys, time; sys.stdout.buffer.write(b'first'); sys.stdout.flush(); time.sleep(12)"
+        with self.assertRaises(GenerationCancelled):
+            _run_cancellable_console([sys.executable, "-B", "-c", program], self.root, {}, 0, 10, cancel, None, emit)
+        self.assertEqual(b"".join(blocks), b"first")
+        self.assertLess(perf_counter() - start, 5)
 
     def test_console_counts_the_same_prompt_it_generates_and_removes_temporary_text(self):
         for name in ("llama-tokenize.exe", "llama-completion.exe", "model.gguf"):
