@@ -268,7 +268,7 @@ The [classification report](research/experiments/INTENT_CLASSIFICATION.md) recor
 
 | Document | Purpose |
 | --- | --- |
-| [AGENTS.md](AGENTS.md) | Session handoff, working languages, approvals, and verification practices |
+| [AGENTS.md](AGENTS.md) | Session handoff, approvals, verification, and the GitHub workflow |
 | [PROJECT_VISION.md](docs/PROJECT_VISION.md) | Product purpose, learning objectives, and portfolio outcomes |
 | [REQUIREMENTS.md](docs/REQUIREMENTS.md) | User capabilities and acceptance evidence |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module boundaries, interfaces, data flows, and trade-offs |
