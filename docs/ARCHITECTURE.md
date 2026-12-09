@@ -322,3 +322,5 @@ AI-Assistant/
 ```
 
 Production lives under `src/assistant/`. Research has independent entry points under `research/` and uses feature-specific dependency groups. For example, NumPy is part of the `xor` group and is absent from the base project dependencies. Shared utilities can be extracted when both tracks have a demonstrated need and the shared behavior can be tested. Create runtime directories and tooling when their milestones are approved.
+
+The character Transformer experiment reuses the locked NumPy environment. Its model implements causal multi-head attention and explicit gradients, the corpus generator owns grouped synthetic splits, and the experiment runner trains, evaluates, and samples through a separate entry point. The runner uses in-memory weights and prints data provenance and metrics. Its project imports stay within `research/`, and its data comes from the synthetic corpus generator. [Transformer experiment](../research/experiments/TINY_TRANSFORMER.md)

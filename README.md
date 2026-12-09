@@ -278,6 +278,19 @@ uv sync --locked --no-python-downloads --managed-python --group xor --group inte
 
 The [classification report](research/experiments/INTENT_CLASSIFICATION.md) records dataset design, per-intent scores, and error examples.
 
+## Train the tiny Transformer
+
+Use the project-local Python and NumPy environment prepared for XOR. The research runner trains a character-level Transformer with manual gradients and compares it with a smoothed bigram on held-out synthetic Spanish prompts.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+& .\.venv\Scripts\python.exe -B -X utf8 -m research.experiments.tiny_transformer
+& .\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests/research -p test_tiny_transformer.py -v
+```
+
+The [Transformer experiment report](research/experiments/TINY_TRANSFORMER.md) includes the equations, fixed corpus and splits, three-seed comparison, generation example, and measured CPU resource use.
+
 ## Project documentation
 
 | Document | Purpose |

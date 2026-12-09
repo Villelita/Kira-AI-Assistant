@@ -178,15 +178,19 @@ The [local speech evaluation](VOICE_EVALUATION.md) reports word error rate, late
 
 ## Phase 4 local speech synthesis milestone
 
-**Implemented with owner approval.** The dashboard can read a chat reply on demand in Spanish or English with Supertonic 3 INT8. Playback is interruptible and stops before a new microphone recording. The [speech synthesis evaluation](SPEECH_SYNTHESIS_EVALUATION.md) measures CPU and browser latency and documents the model and engine licenses. Streaming and the independent Transformer experiment remain Phase 4 work.
+**Implemented with owner approval.** The dashboard can read a chat reply on demand in Spanish or English with Supertonic 3 INT8. Playback is interruptible and stops before a new microphone recording. The [speech synthesis evaluation](SPEECH_SYNTHESIS_EVALUATION.md) measures CPU and browser latency and documents the model and engine licenses.
 
 ## Phase 4 streaming chat replies milestone
 
-**Implemented with owner approval.** The dashboard displays reply fragments as the local model generates them. The owner can stop generation, keep the draft, and send another message once the model is available. The [chat streaming evaluation](CHAT_STREAMING_EVALUATION.md) compares the first visible fragment and full response with the buffered workflow and measures the stop acknowledgement. Progressive audio playback and the independent Transformer experiment remain Phase 4 work.
+**Implemented with owner approval.** The dashboard displays reply fragments as the local model generates them. The owner can stop generation, keep the draft, and send another message once the model is available. The [chat streaming evaluation](CHAT_STREAMING_EVALUATION.md) compares the first visible fragment and full response with the buffered workflow and measures the stop acknowledgement.
 
 ## Phase 4 progressive spoken replies milestone
 
-**Implemented with owner approval.** The dashboard synthesizes phrases as the text reply is generated when the owner chooses Send and listen. Stop interrupts playback and cancels any work still running. The [progressive speech evaluation](STREAMING_VOICE_EVALUATION.md) compares the first-audio latency, scheduled gaps, and interruption with the complete-reply workflow. The independent Transformer experiment remains Phase 4 work.
+**Implemented with owner approval.** The dashboard synthesizes phrases as the text reply is generated when the owner chooses Send and listen. Stop interrupts playback and cancels any work still running. The [progressive speech evaluation](STREAMING_VOICE_EVALUATION.md) compares the first-audio latency, scheduled gaps, and interruption with the complete-reply workflow.
+
+## Phase 4 character Transformer research milestone
+
+**Implemented with owner approval.** A separate NumPy experiment trains a one-block character Transformer with causal attention and manually derived gradients. Tests verify numerical gradients and masking. The [Transformer report](../research/experiments/TINY_TRANSFORMER.md) compares three seeds with a bigram on held-out synthetic Spanish prompts and records training time, peak working set, and a generated example. Broader language evaluation and larger-context experiments remain research opportunities.
 
 ## Later investment gates
 
