@@ -88,3 +88,7 @@ On the existing six-thread CPU configuration with Qwen2.5-1.5B-Instruct Q4_K_M, 
 ## Phase 4 progressive spoken replies
 
 On the Intel Core i5-12500H, Edge scheduled the first audio clip 10.29 seconds after Send and listen with six Qwen threads and two Supertonic threads. For the same long answer, buffered text followed by full synthesis took 34.96 seconds before playback, excluding review time. The progressive run produced seven clips. Cancellation was acknowledged in 0.23 seconds. Peak memory for the paired processes remains unmeasured. [Progressive speech evaluation](STREAMING_VOICE_EVALUATION.md)
+
+## Phase 4 NumPy Transformer experiment
+
+CPython 3.12.16 and NumPy 2.5.5 trained a 12,876-parameter character Transformer on the Intel Core i5-12500H with one OpenBLAS thread. The 500-update training loops for seeds 42, 43, and 44 took 1.908, 2.029, and 1.885 seconds. Windows reported lifetime peak process working sets of 44.0, 43.3, and 43.5 MiB, including the interpreter, NumPy, and the baseline model. [Transformer experiment](../research/experiments/TINY_TRANSFORMER.md)
