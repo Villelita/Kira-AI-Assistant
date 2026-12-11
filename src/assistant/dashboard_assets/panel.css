@@ -145,7 +145,14 @@ form label { font-weight: 620; font-size: .86rem; }
 input, select { color: var(--ink); background: var(--surface); border: 1px solid #456078; border-radius: 7px; padding: 8px 10px; min-height: 39px; min-width: 0; }
 form input { width: 100%; margin-bottom: 5px; }
 form button { justify-self: start; margin-top: 4px; }
-#chat-draft { width: 100%; min-width: 0; color: var(--ink); background: var(--surface); border: 1px solid #456078; border-radius: 7px; padding: 10px; font: inherit; resize: vertical; }
+#chat-draft, #image-text { width: 100%; min-width: 0; color: var(--ink); background: var(--surface); border: 1px solid #456078; border-radius: 7px; padding: 10px; font: inherit; resize: vertical; }
+#image-language { justify-self: start; }
+.image-result { display: grid; gap: 8px; margin-top: 14px; }
+.image-result label { font-size: .86rem; font-weight: 620; }
+.image-result .button { justify-self: start; }
+.image-status { margin-top: 10px; }
+.image-status:empty { display: none; }
+.image-status.error { color: var(--warning); }
 .chat-log { display: grid; gap: 8px; padding-block: 8px; }
 .chat-message { overflow-wrap: anywhere; background: var(--inset); border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px; }
 .chat-message.user { background: var(--tint); }

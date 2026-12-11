@@ -24,6 +24,7 @@ from .chat import ContextBudgetExceeded, GenerationCancelled, InferenceError, In
 from .commitments import Candidate, MAX_CANDIDATES, extract_mail_commitments
 from .gmail import GMAIL_READ_SCOPE, MAX_INBOX_RESULTS, GmailError, GmailInbox, authorize_gmail
 from .gmail_tasks import gmail_task_title, save_gmail_task, suggested_deadline
+from .image_ocr import MAX_IMAGE_BYTES, OCR_FORMATS, OCR_LANGUAGES, ImageOcrError, LocalImageOcr
 from .knowledge import KnowledgeError
 from .llama import LOCAL_ROOT, LOOPBACK, LocalLlamaCompletion
 from .mail import MailError, inspect_mime
@@ -52,6 +53,7 @@ _TASK_ID = re.compile(r"[0-9a-f]{32}")
 _CHAT_RUN_ID = re.compile(r"[0-9a-f]{32}")
 _SESSION_HEADER = "X-Assistant-Session"
 _SPEECH_LANGUAGE_HEADER = "X-Assistant-Speech-Language"
+_IMAGE_LANGUAGE_HEADER = "X-Assistant-Image-Language"
 _CONTENT_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                    "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 
@@ -124,6 +126,7 @@ class Dashboard:
         self.client_config = client_config
         self.voice = LocalWhisper()
         self.speech = LocalSpeech()
+        self.image_ocr = LocalImageOcr()
         self._inference_lock = Lock()
         self._chat_lock = Lock()
         self._active_chat: tuple[str, Event] | None = None
@@ -164,6 +167,25 @@ class Dashboard:
                 "speechInvalid": HTTPStatus.BAD_REQUEST,
                 "speechUnavailable": HTTPStatus.SERVICE_UNAVAILABLE,
                 "speechTimeout": HTTPStatus.GATEWAY_TIMEOUT,
+            }.get(code, HTTPStatus.BAD_GATEWAY)
+            raise PanelError(status, code) from None
+        finally:
+            self._inference_lock.release()
+
+    def recognize_image(self, content: bytes, mime: str, language: str) -> dict:
+        if not self._inference_lock.acquire(blocking=False):
+            raise PanelError(HTTPStatus.CONFLICT, "imageBusy")
+        try:
+            return {"text": self.image_ocr.recognize(content, mime, language)}
+        except ImageOcrError as error:
+            code = str(error)
+            status = {
+                "imageInvalid": HTTPStatus.BAD_REQUEST,
+                "imageDimensions": HTTPStatus.UNPROCESSABLE_ENTITY,
+                "imageNoText": HTTPStatus.UNPROCESSABLE_ENTITY,
+                "imageTextLimit": HTTPStatus.UNPROCESSABLE_ENTITY,
+                "imageUnavailable": HTTPStatus.SERVICE_UNAVAILABLE,
+                "imageTimeout": HTTPStatus.GATEWAY_TIMEOUT,
             }.get(code, HTTPStatus.BAD_GATEWAY)
             raise PanelError(status, code) from None
         finally:
@@ -450,6 +472,14 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, route())
                 return
         if self.command == "POST":
+            if self.path == "/api/image/ocr":
+                languages = self.headers.get_all(_IMAGE_LANGUAGE_HEADER) or []
+                mime = self.headers.get_content_type()
+                if len(languages) != 1 or languages[0] not in OCR_LANGUAGES or mime not in OCR_FORMATS:
+                    raise PanelError(HTTPStatus.BAD_REQUEST, "imageInvalid")
+                image = self._read_body(mime, MAX_IMAGE_BYTES)
+                self._json(HTTPStatus.OK, panel.recognize_image(image, mime, languages[0]))
+                return
             if self.path == "/api/speech/synthesize":
                 self._send(HTTPStatus.OK, panel.synthesize(self._read_json(MAX_SPEECH_REQUEST_BYTES)), "audio/wav")
                 return

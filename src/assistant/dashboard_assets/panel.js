@@ -27,7 +27,7 @@ const strings = {
     chatStop: "Detener", chatStopping: "Deteniendo la respuesta…", chatCancelled: "Respuesta detenida. Puedes editar o reenviar tu mensaje.",
     chatPartial: "Respuesta parcial",
     chatAudioFinishing: "Terminando el audio de la respuesta…",
-    chatDraftExists: "Ya tienes un borrador. Envíalo o vacía el campo para cargar la transcripción.",
+    chatDraftExists: "Ya tienes un borrador. Envíalo o vacía el campo para cargar el texto.",
     chatVoiceBusy: "Termina o cancela la grabación antes de enviar.",
     chatInvalid: "Escribe un mensaje de hasta 1500 caracteres.",
     chatContext: "El mensaje supera el contexto del modelo. Acórtalo e inténtalo de nuevo.",
@@ -41,6 +41,18 @@ const strings = {
     speechBusy: "El modelo local está ocupado. Espera a que termine la operación e inténtalo otra vez.",
     speechTimeout: "La síntesis tardó demasiado. Prueba con una respuesta más corta.",
     speechFailed: "No pude generar o reproducir el audio. Inténtalo otra vez.",
+    imageTab: "Imagen", imageFile: "Archivo de imagen", imageFileHelp: "PNG o JPG de hasta 5 MiB.",
+    imageLanguage: "Idioma del texto", imageRead: "Leer imagen", imageText: "Texto extraído", imageReview: "Abrir en Chat",
+    imageLoading: "Leyendo la imagen en este equipo…", imageFound: "Puedes corregir el texto antes de abrirlo en Chat.",
+    imageInvalid: "No pude abrir esa imagen. Usa un PNG o JPG válido.",
+    imageTooLarge: "El archivo supera 5 MiB. Reduce su tamaño o recorta la imagen.",
+    imageDimensions: "La imagen supera las dimensiones permitidas. Reduce su resolución o recórtala.",
+    imageNoText: "No encontré texto legible. Prueba con una imagen más nítida.",
+    imageTextLimit: "La imagen contiene demasiado texto. Recorta la parte que quieres leer.",
+    imageUnavailable: "Windows no tiene disponible el reconocimiento para el idioma elegido.",
+    imageTimeout: "La lectura tardó demasiado. Prueba con una imagen más pequeña.",
+    imageBusy: "Kira está usando el motor local. Espera a que termine e inténtalo otra vez.",
+    imageFailed: "No pude leer el texto de la imagen. Inténtalo otra vez.",
     newTask: "Nueva tarea", open: "Pendientes", overdue: "Vencidas", completed: "Completadas", focus: "Por atender",
     openBadge: "Pendiente", overdueBadge: "Vencida", completedBadge: "Completada",
     allTasks: "Ver tareas", latestMail: "Último correo",
@@ -98,7 +110,7 @@ const strings = {
     chatStop: "Stop", chatStopping: "Stopping the reply…", chatCancelled: "Reply stopped. You can edit or resend your message.",
     chatPartial: "Partial reply",
     chatAudioFinishing: "Finishing the reply audio…",
-    chatDraftExists: "You already have a draft. Send it or clear the field to load the transcript.",
+    chatDraftExists: "You already have a draft. Send it or clear the field to load the text.",
     chatVoiceBusy: "Finish or cancel the recording before sending.",
     chatInvalid: "Enter a message of up to 1,500 characters.",
     chatContext: "The message exceeds the model’s context. Shorten it and try again.",
@@ -112,6 +124,18 @@ const strings = {
     speechBusy: "The local model is busy. Wait for the current operation to finish and try again.",
     speechTimeout: "Speech synthesis took too long. Try a shorter reply.",
     speechFailed: "Could not generate or play the audio. Try again.",
+    imageTab: "Image", imageFile: "Image file", imageFileHelp: "PNG or JPG up to 5 MiB.",
+    imageLanguage: "Text language", imageRead: "Read image", imageText: "Extracted text", imageReview: "Open in Chat",
+    imageLoading: "Reading the image on this computer…", imageFound: "You can edit the text before opening it in Chat.",
+    imageInvalid: "Could not open that image. Use a valid PNG or JPG.",
+    imageTooLarge: "The file exceeds 5 MiB. Reduce its size or crop the image.",
+    imageDimensions: "The image exceeds the dimension limit. Reduce its resolution or crop it.",
+    imageNoText: "No readable text was found. Try a clearer image.",
+    imageTextLimit: "The image contains too much text. Crop the area you want to read.",
+    imageUnavailable: "Windows does not have recognition available for the selected language.",
+    imageTimeout: "Reading the image took too long. Try a smaller image.",
+    imageBusy: "Kira is using the local engine. Wait for the current operation to finish and try again.",
+    imageFailed: "Could not read the text in the image. Try again.",
     newTask: "New task", open: "Pending", overdue: "Overdue", completed: "Completed", focus: "Needs attention",
     openBadge: "Pending", overdueBadge: "Overdue", completedBadge: "Completed",
     allTasks: "View tasks", latestMail: "Latest email",
@@ -179,6 +203,7 @@ const state = {
   view: "home", voiceStage: "idle", voiceError: null, transcript: null, capture: null,
   chatTurns: [], chatRun: null, chatStatus: null, chatPreview: "", chatAudio: null,
   speech: null, speechLanguage: null, speechStatus: null,
+  imageBusy: false, imageReady: false, imageStatus: null, imageLanguage: null,
   tasks: [], loadingTasks: true, taskError: null, taskBusy: false,
   gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null,
   confirmation: null, saving: false, notices: {},
@@ -218,7 +243,7 @@ function notice(id, key, error = false) {
   renderNotices();
 }
 
-async function request(path, body, { speechLanguage, signal, audio = false, stream = false, keepalive = false } = {}) {
+async function request(path, body, { speechLanguage, imageLanguage, imageMime, signal, audio = false, stream = false, keepalive = false } = {}) {
   if (!sessionKey) {
     notice("session-notice", "session", true);
     throw new Error("session");
@@ -226,9 +251,10 @@ async function request(path, body, { speechLanguage, signal, audio = false, stre
   const options = { headers: { "X-Assistant-Session": sessionKey }, cache: "no-store", signal, keepalive };
   if (body !== undefined) {
     options.method = "POST";
-    options.headers["Content-Type"] = speechLanguage ? "audio/wav" : "application/json";
+    options.headers["Content-Type"] = imageMime || (speechLanguage ? "audio/wav" : "application/json");
     if (speechLanguage) options.headers["X-Assistant-Speech-Language"] = speechLanguage;
-    options.body = speechLanguage ? body : JSON.stringify(body);
+    if (imageLanguage) options.headers["X-Assistant-Image-Language"] = imageLanguage;
+    options.body = speechLanguage || imageMime ? body : JSON.stringify(body);
   }
   let response;
   try { response = await fetch(path, options); } catch { throw new Error("network"); }
@@ -366,6 +392,7 @@ function renderChatControls() {
   byId("chat-stop").disabled = Boolean(state.chatRun?.stopRequested);
   byId("chat-reset").hidden = state.chatTurns.length === 0;
   byId("chat-reset").disabled = busy;
+  byId("image-chat").disabled = busy || state.imageBusy || !byId("image-text").value.trim();
 }
 
 function renderChatPreview() {
@@ -396,17 +423,64 @@ function renderChat() {
   renderSpeechControls();
 }
 
-function reviewTranscript() {
-  if (!state.transcript || state.chatRun) return;
+function openChatDraft(text) {
+  if (!text.trim() || state.chatRun) return;
   const draft = byId("chat-draft");
   setView("chat");
   if (draft.value.trim()) state.chatStatus = { key: "chatDraftExists" };
   else {
-    draft.value = state.transcript.text;
+    draft.value = text;
     state.chatStatus = null;
   }
   renderChatControls();
   draft.focus();
+}
+
+function renderImage() {
+  const file = byId("image-file");
+  file.disabled = state.imageBusy;
+  const selector = byId("image-language");
+  selector.disabled = state.imageBusy;
+  selector.value = state.imageLanguage || language;
+  byId("image-read").disabled = state.imageBusy || !file.files.length;
+  byId("image-result").hidden = !state.imageReady;
+  const status = byId("image-status");
+  const detail = state.imageStatus;
+  status.textContent = detail ? translate(detail.key) : "";
+  status.classList.toggle("error", Boolean(detail?.error));
+  renderChatControls();
+}
+
+async function readImage(event) {
+  event.preventDefault();
+  const file = byId("image-file").files[0];
+  if (!file || state.imageBusy) return;
+  const type = file.type || (/\.png$/i.test(file.name) ? "image/png" : /\.jpe?g$/i.test(file.name) ? "image/jpeg" : "");
+  const field = byId("image-text");
+  field.value = "";
+  state.imageReady = false;
+  if (file.size > 5 * 1024 * 1024 || !file.size || !["image/png", "image/jpeg"].includes(type)) {
+    state.imageStatus = { key: file.size > 5 * 1024 * 1024 ? "imageTooLarge" : "imageInvalid", error: true };
+    renderImage();
+    return;
+  }
+  const imageLanguage = state.imageLanguage || language;
+  state.imageBusy = true;
+  state.imageStatus = { key: "imageLoading" };
+  renderImage();
+  try {
+    const response = await request("/api/image/ocr", file, { imageMime: type, imageLanguage });
+    field.value = response.text;
+    field.lang = imageLanguage === "es" ? "es-MX" : "en-US";
+    state.imageReady = true;
+    state.imageStatus = { key: "imageFound" };
+  } catch (error) {
+    const key = Object.hasOwn(strings[language], error.message) ? error.message : "imageFailed";
+    state.imageStatus = { key, error: true };
+  } finally {
+    state.imageBusy = false;
+    renderImage();
+  }
 }
 
 async function cancelChat(run) {
@@ -974,6 +1048,7 @@ function renderLanguage() {
   renderTasks();
   renderGmail();
   renderConfirmation();
+  renderImage();
 }
 
 byId("language").addEventListener("click", () => {
@@ -1008,7 +1083,22 @@ byId("voice-action").addEventListener("click", () => {
   else void startCapture();
 });
 byId("voice-cancel").addEventListener("click", cancelCapture);
-byId("voice-review").addEventListener("click", reviewTranscript);
+byId("voice-review").addEventListener("click", () => openChatDraft(state.transcript?.text || ""));
+byId("image-file").addEventListener("change", () => {
+  byId("image-text").value = "";
+  state.imageStatus = null;
+  state.imageReady = false;
+  renderImage();
+});
+byId("image-language").addEventListener("change", (event) => {
+  state.imageLanguage = event.target.value;
+});
+byId("image-form").addEventListener("submit", readImage);
+byId("image-text").addEventListener("input", renderChatControls);
+byId("image-chat").addEventListener("click", () => {
+  const text = byId("image-text");
+  openChatDraft(text.value.slice(text.selectionStart, text.selectionEnd).trim() || text.value);
+});
 byId("chat-draft").addEventListener("input", () => {
   state.chatPreview = "";
   state.chatStatus = null;

@@ -92,3 +92,7 @@ On the Intel Core i5-12500H, Edge scheduled the first audio clip 10.29 seconds a
 ## Phase 4 NumPy Transformer experiment
 
 CPython 3.12.16 and NumPy 2.5.5 trained a 12,876-parameter character Transformer on the Intel Core i5-12500H with one OpenBLAS thread. The 500-update training loops for seeds 42, 43, and 44 took 1.908, 2.029, and 1.885 seconds. Windows reported lifetime peak process working sets of 44.0, 43.3, and 43.5 MiB, including the interpreter, NumPy, and the baseline model. [Transformer experiment](../research/experiments/TINY_TRANSFORMER.md)
+
+## Phase 4 local image OCR
+
+The Windows OCR runtime reported `es-MX` and `en-US` available and a maximum side length of 10,000 pixels. The dashboard caps each side at 4,096 pixels and total area at 12 million pixels. On the Intel Core i5-12500H, the six synthetic API cases took 1.88–1.96 seconds with a fresh Windows PowerShell 5.1 worker per request. The corresponding clean Spanish and English images displayed editable text after 2.72 and 2.02 seconds in Edge. [Image OCR evaluation](IMAGE_OCR_EVALUATION.md)

@@ -18,7 +18,7 @@ Double-click `scripts/open-dashboard.cmd` in File Explorer, or run it from the p
 & .\scripts\open-dashboard.cmd
 ```
 
-The dashboard opens in your browser on this computer. The start screen pairs a voice console with **Overview**, **Tasks**, **Gmail**, and **Chat** tabs. **Overview** shows task counts, the first two active tasks, and a shortcut to the most recent email when Gmail is connected. **Tasks** lets you create, filter, and complete the tasks stored in the same local database used by the CLI. **Gmail** lets you authorize read access, choose a recent message, review its summary and suggested tasks, and confirm a save.
+The dashboard opens in your browser on this computer. The start screen pairs a voice console with **Overview**, **Tasks**, **Gmail**, **Chat**, and **Image** tabs. **Overview** shows task counts, the first two active tasks, and a shortcut to the most recent email when Gmail is connected. **Tasks** lets you create, filter, and complete the tasks stored in the same local database used by the CLI. **Gmail** lets you authorize read access, choose a recent message, review its summary and suggested tasks, and confirm a save.
 
 Select **Record voice** (**Grabar voz**), allow microphone access in Edge or Chrome, and speak for up to 20 seconds. Select **Stop and transcribe** to see the text, or **Cancel** to discard the recording. The panel uses the interface language selected when you start recording. Select **Review before sending** to copy the text into **Chat**, edit it, and select **Send** to see the local reply as it is generated. You can type messages directly in **Chat** and ask follow-up questions. Select **Stop** (**Detener**) during generation to keep the draft available to edit or resend. A partial reply is a preview, and only completed turns enter the conversation context. Reloading or closing the page clears the conversation. [Chat streaming evaluation](docs/CHAT_STREAMING_EVALUATION.md)
 
@@ -46,6 +46,10 @@ uv sync --locked --inexact --no-python-downloads --group tts --no-build --python
 Choose **Speech language** (**Idioma de voz**) in **Chat** and select **Listen** (**Escuchar**) below a reply. Choose **Stop audio** to end playback. Starting a recording or leaving the Chat tab also ends playback. The model runs locally on CPU, and the dashboard keeps the audio in memory. [Speech synthesis evaluation](docs/SPEECH_SYNTHESIS_EVALUATION.md)
 
 Choose **Send and listen** (**Enviar y escuchar**) to hear the new reply in phrases as it is generated. **Stop** ends the audio and cancels generation if the turn is still running. The speech language selector controls pronunciation for both playback modes. [Progressive speech evaluation](docs/STREAMING_VOICE_EVALUATION.md)
+
+### Read text from an image
+
+Open **Image** (**Imagen**), select a PNG or JPG up to 5 MiB, choose Spanish (Mexico) or English (US), and select **Read image**. The selected Windows OCR language must be available locally. Edit the extracted text in the dashboard or select an excerpt and choose **Open in Chat**. This fills an empty draft. Use **Send** in Chat when the draft is ready. [Image OCR evaluation](docs/IMAGE_OCR_EVALUATION.md)
 
 ## Run the local text assistant
 
