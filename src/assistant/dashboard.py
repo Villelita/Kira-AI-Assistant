@@ -403,7 +403,7 @@ class _DashboardRequest(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", _CONTENT_POLICY)
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Permissions-Policy", "microphone=(self)")
+        self.send_header("Permissions-Policy", "microphone=(self), display-capture=(self)")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
 

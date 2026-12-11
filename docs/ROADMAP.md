@@ -196,6 +196,10 @@ The [local speech evaluation](VOICE_EVALUATION.md) reports word error rate, late
 
 **Implemented with owner approval.** The dashboard extracts printed text from a selected PNG or JPEG using Windows OCR in Spanish (Mexico) or English (US). The owner can correct the result or select an excerpt before opening an empty Chat draft. The [image OCR evaluation](IMAGE_OCR_EVALUATION.md) reports latency, character error on clean and degraded images, and failure behavior. Scene understanding and approved computer interactions remain separate milestones.
 
+## Phase 4 window and tab capture milestone
+
+**Implemented with owner approval.** The Image tab lets the owner choose a window or tab through the browser, preview one frame after sharing ends, and explicitly submit it to local OCR. The [capture evaluation](IMAGE_OCR_EVALUATION.md#window-and-tab-capture) covers the approved-source check, cancellation, release of the media stream, and the path to a reviewed Chat draft.
+
 ## Later investment gates
 
 Keep early workloads on the current Windows machine. Revisit GPU-enabled training, larger model downloads, external providers, shared infrastructure, and continuous hosting using the workload measurements from preceding phases. Before a major implementation, present the technical explanation and trade-offs. After approval, add tests, run the evaluation, and update the relevant documents with the observed results.

@@ -49,7 +49,9 @@ Choose **Send and listen** (**Enviar y escuchar**) to hear the new reply in phra
 
 ### Read text from an image
 
-Open **Image** (**Imagen**), select a PNG or JPG up to 5 MiB, choose Spanish (Mexico) or English (US), and select **Read image**. The selected Windows OCR language must be available locally. Edit the extracted text in the dashboard or select an excerpt and choose **Open in Chat**. This fills an empty draft. Use **Send** in Chat when the draft is ready. [Image OCR evaluation](docs/IMAGE_OCR_EVALUATION.md)
+Open **Image** (**Imagen**) and select a PNG or JPG up to 5 MiB. In desktop Edge or Chrome, you can instead choose **Capture window or tab**, select a source in the browser, and review the still image. Sharing ends as soon as the frame is taken. Use **Discard capture** to clear it.
+
+Choose Spanish (Mexico) or English (US) and select **Read image**. The selected Windows OCR language must be available locally. Edit the extracted text in the dashboard or select an excerpt and choose **Open in Chat**. This fills an empty draft. Use **Send** in Chat when the draft is ready. [Image OCR evaluation](docs/IMAGE_OCR_EVALUATION.md)
 
 ## Run the local text assistant
 

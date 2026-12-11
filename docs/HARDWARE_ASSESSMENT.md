@@ -96,3 +96,5 @@ CPython 3.12.16 and NumPy 2.5.5 trained a 12,876-parameter character Transformer
 ## Phase 4 local image OCR
 
 The Windows OCR runtime reported `es-MX` and `en-US` available and a maximum side length of 10,000 pixels. The dashboard caps each side at 4,096 pixels and total area at 12 million pixels. On the Intel Core i5-12500H, the six synthetic API cases took 1.88–1.96 seconds with a fresh Windows PowerShell 5.1 worker per request. The corresponding clean Spanish and English images displayed editable text after 2.72 and 2.02 seconds in Edge. [Image OCR evaluation](IMAGE_OCR_EVALUATION.md)
+
+For the capture increment, Edge 158.0.4370.61 displayed a preview of the synthetic tab in 0.14 seconds and displayed its Windows OCR text 1.15 seconds after Read image. A simulated window took 0.06 and 1.00 seconds in the respective stages. The step reuses the installed OCR runtime. Peak memory and real Windows window capture remain unmeasured. [Capture evaluation](IMAGE_OCR_EVALUATION.md#window-and-tab-capture)

@@ -113,7 +113,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
-        self.assertEqual(headers["Permissions-Policy"], "microphone=(self)")
+        self.assertEqual(headers["Permissions-Policy"], "microphone=(self), display-capture=(self)")
         self.assertNotIn("unsafe-inline", headers["Content-Security-Policy"])
         self.assertNotIn(self.server.session_key, page)
         self.assertEqual(self.request("/panel.css", authenticated=False)[0], 200)

@@ -114,7 +114,7 @@ async function until(check, description, timeout = 8000) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-test("local dashboard voice, chat, image OCR, overview, Tasks and Gmail", { timeout: 235000 }, async (context) => {
+test("local dashboard voice, chat, image OCR, display capture, overview, Tasks and Gmail", { timeout: 235000 }, async (context) => {
   const browser = process.env.DASHBOARD_BROWSER || [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -124,6 +124,8 @@ test("local dashboard voice, chat, image OCR, overview, Tasks and Gmail", { time
   const realChat = Boolean(process.env.DASHBOARD_REAL_CHAT);
   const realSpeech = Boolean(process.env.DASHBOARD_REAL_SPEECH);
   const ocrFixtures = process.env.DASHBOARD_OCR_FIXTURES;
+  const nativeCapture = process.env.DASHBOARD_NATIVE_CAPTURE === "tab";
+  const captureTitle = `Kira synthetic notice ${process.pid}`;
   const directory = await mkdtemp(join(tmpdir(), "assistant-dashboard-test-"));
   const profile = join(directory, "profile");
 
@@ -155,7 +157,9 @@ test("local dashboard voice, chat, image OCR, overview, Tasks and Gmail", { time
 
   chromium = spawn(browser, [
     "--headless=new", "--disable-gpu", "--disable-background-networking", "--no-first-run", "--remote-debugging-port=0",
-    "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+    ...(!nativeCapture ? ["--use-fake-ui-for-media-stream"] : []),
+    ...(nativeCapture ? [`--auto-select-tab-capture-source-by-title=${captureTitle}`] : []),
     ...(voiceFixture ? [`--use-file-for-fake-audio-capture=${resolve(voiceFixture)}%noloop`] : []),
     `--user-data-dir=${profile}`, "about:blank",
   ], { stdio: "ignore" });
@@ -214,6 +218,7 @@ test("local dashboard voice, chat, image OCR, overview, Tasks and Gmail", { time
 
   await send("Runtime.enable");
   await send("Network.enable");
+  if (nativeCapture) await send("Browser.grantPermissions", { origin: new URL(url).origin, permissions: ["audioCapture"] });
   await send("Page.navigate", { url });
   await until(async () => await content("count-open") === "0", "empty real task database");
   assert.equal(await content("voice-status"), "En espera");
@@ -529,7 +534,134 @@ test("local dashboard voice, chat, image OCR, overview, Tasks and Gmail", { time
   assert.equal(await evaluate(`document.getElementById('image-language').value`), "en");
   const englishSeconds = await readImage(jpeg, /your appointment is on tuesday/i);
   if (ocrFixtures) context.diagnostic(`Read image to visible OCR draft: Spanish ${spanishSeconds.toFixed(2)} s, English ${englishSeconds.toFixed(2)} s`);
+  assert.equal(await content("image-capture"), "Capture window or tab");
   await click("language");
+
+  const ocrRequestCount = () => requests.filter((path) => path === "/api/image/ocr").length;
+  const ocrBeforeCapture = ocrRequestCount();
+  await evaluate(`globalThis.liveDisplayCapture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getDisplayMedia = () => Promise.reject(new DOMException('', 'NotAllowedError'));`);
+  await clickButton("#image-capture");
+  await until(async () => (await content("image-status")).includes("Captura cancelada"), "canceled display picker");
+  assert.equal(await evaluate("document.querySelector('#image-preview').hidden"), true);
+  assert.equal(ocrRequestCount(), ocrBeforeCapture);
+
+  await evaluate(`globalThis.mockCapture = (surface, width = 1120) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = 240;
+    const context = canvas.getContext('2d');
+    const draw = () => {
+      context.fillStyle = 'white';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = '#111';
+      context.font = '34px Segoe UI';
+      context.fillText('Confirmación de reunión', 30, 60);
+      context.fillText('La cita es el martes a las 09:30.', 30, 118);
+    };
+    draw();
+    const stream = canvas.captureStream(12);
+    const [track] = stream.getVideoTracks();
+    globalThis.testDisplayTrack = track;
+    const getSettings = track.getSettings.bind(track);
+    track.getSettings = () => ({ ...getSettings(), displaySurface: surface });
+    const paint = setInterval(() => {
+      if (track.readyState === 'ended') clearInterval(paint);
+      else draw();
+    }, 80);
+    return stream;
+  };`);
+  for (const surface of ["monitor", null]) {
+    await evaluate(`navigator.mediaDevices.getDisplayMedia = async () => mockCapture(${JSON.stringify(surface)});`);
+    await clickButton("#image-capture");
+    await until(async () => (await content("image-status")).includes("para continuar"), "blocked display surface");
+    assert.equal(await evaluate("testDisplayTrack.readyState"), "ended");
+    assert.equal(await evaluate("document.querySelector('#image-preview').hidden"), true);
+  }
+  await evaluate(`navigator.mediaDevices.getDisplayMedia = () => new Promise((resolve) => {
+    globalThis.finishDisplayPicker = () => resolve(mockCapture('window'));
+  });`);
+  await clickButton("#image-capture");
+  await until(() => evaluate("Boolean(globalThis.finishDisplayPicker)"), "visible display picker");
+  await click("tab-home");
+  await evaluate("finishDisplayPicker()");
+  await until(() => evaluate("!state.imageCapture && testDisplayTrack.readyState === 'ended'"), "released late media after leaving Image");
+  assert.equal(await evaluate("document.querySelector('#image-preview').hidden"), true);
+  assert.equal(ocrRequestCount(), ocrBeforeCapture);
+  await click("tab-image");
+  if (nativeCapture) {
+    const fixture = `<title>${captureTitle}</title><body style="font:34px Segoe UI;margin:30px">
+      Confirmación de reunión<br>La cita es el martes a las 09:30.</body>`;
+    await send("Target.createTarget", {
+      url: `data:text/html;charset=utf-8,${encodeURIComponent(fixture)}`,
+    });
+    const sourceReady = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json())
+      .some((page) => page.title === captureTitle);
+    await until(sourceReady, "synthetic shared page");
+    await send("Page.bringToFront");
+  }
+  await evaluate(`navigator.mediaDevices.getDisplayMedia = async (options) => {
+    globalThis.testDisplayOptions = { audio: options.audio, monitors: options.monitorTypeSurfaces };
+    const stream = ${nativeCapture ? "await liveDisplayCapture(options)" : "mockCapture('window')"};
+    [globalThis.testDisplayTrack] = stream.getVideoTracks();
+    globalThis.testDisplaySurface = testDisplayTrack.getSettings().displaySurface;
+    return stream;
+  };`);
+  const captureStart = performance.now();
+  await clickButton("#image-capture");
+  await until(async () => {
+    assert.ok(!await evaluate("state.imageStatus?.error"), await content("image-status"));
+    return evaluate("!document.querySelector('#image-preview').hidden");
+  }, "reviewable one-frame capture", 12000);
+  const captureSeconds = (performance.now() - captureStart) / 1000;
+  assert.deepEqual(await evaluate("testDisplayOptions"), { audio: false, monitors: "exclude" });
+  assert.equal(await evaluate("testDisplayTrack.readyState"), "ended");
+  assert.equal(await evaluate("testDisplaySurface"), nativeCapture ? "browser" : "window");
+  assert.equal(await evaluate("document.querySelector('#image-file').files.length"), 0);
+  assert.equal(await evaluate("document.querySelector('#image-frame canvas').getAttribute('aria-label')"), "Vista previa de la captura");
+  assert.equal(ocrRequestCount(), ocrBeforeCapture);
+  for (const width of [390, 320]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `capture preview overflows at ${width}px`);
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+  const ocrStart = performance.now();
+  await click("image-read");
+  const capturedText = "Confirmación de reunión La cita es el martes a las 09:30.";
+  await until(async () => {
+    assert.ok(!await evaluate("state.imageStatus?.error"), await content("image-status"));
+    return evaluate("state.imageReady");
+  }, "editable capture OCR", 24000);
+  const actualCaptureText = (await evaluate("document.querySelector('#image-text').value")).replace(/\s+/g, " ").trim();
+  if (ocrFixtures) {
+    assert.equal(actualCaptureText, capturedText);
+    context.diagnostic(`Capture ${nativeCapture ? "tab" : "simulated window"} to preview: ${captureSeconds.toFixed(2)} s. Preview to native OCR text: ${((performance.now() - ocrStart) / 1000).toFixed(2)} s. 0/${capturedText.length} character errors.`);
+  } else {
+    assert.match(actualCaptureText, /Confirmación de reunión/);
+  }
+  assert.equal(ocrRequestCount(), ocrBeforeCapture + 1);
+  await click("tab-chat");
+  await draft("");
+  await click("tab-image");
+  await evaluate(`document.querySelector('#image-text').value = 'Texto de captura revisado.'`);
+  await click("image-chat");
+  assert.equal(await evaluate("document.querySelector('#chat-draft').value"), "Texto de captura revisado.");
+  assert.equal(requests.filter((path) => path.startsWith("/api/chat")).length, chatRequestsBeforeImage);
+  await click("tab-image");
+  await click("image-discard");
+  assert.equal(await evaluate("document.querySelector('#image-preview').hidden"), true);
+  assert.equal(await evaluate("document.querySelector('#image-frame').childElementCount"), 0);
+  assert.equal(await evaluate("document.querySelector('#image-read').disabled"), true);
+  assert.equal(await evaluate("document.querySelector('#image-text').value"), "");
+
+  await evaluate("navigator.mediaDevices.getDisplayMedia = async () => mockCapture('window', 4200)");
+  await clickButton("#image-capture");
+  await until(() => evaluate("Boolean(document.querySelector('#image-frame canvas'))"), "scaled capture preview");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#image-frame canvas'), ({ width, height }) => [width, height])"), [[4096, 234]]);
+  await send("DOM.setFileInputFiles", { files: [png], nodeId });
+  assert.equal(await evaluate("document.querySelector('#image-preview').hidden"), true);
+  assert.equal(await evaluate("document.querySelector('#image-read').disabled"), false);
+  assert.equal(ocrRequestCount(), ocrBeforeCapture + 1);
 
   await evaluate(`document.getElementById('tab-home').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))`);
   assert.deepEqual(await evaluate(`[document.activeElement.id, document.getElementById('view-tasks').hidden, document.getElementById('tab-home').tabIndex]`), ["tab-tasks", false, -1]);
