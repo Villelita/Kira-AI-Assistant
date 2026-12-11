@@ -148,8 +148,13 @@
         <section id="view-image" role="tabpanel" aria-labelledby="tab-image" hidden>
           <form id="image-form">
             <label for="image-file" data-text="imageFile">Archivo de imagen</label>
-            <input id="image-file" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" aria-describedby="image-file-help" required>
+            <input id="image-file" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" aria-describedby="image-file-help">
             <p id="image-file-help" class="muted" data-text="imageFileHelp">PNG o JPG de hasta 5 MiB.</p>
+            <button id="image-capture" class="button" type="button" data-text="imageCapture">Capturar ventana o pestaña</button>
+            <div id="image-preview" class="image-preview" hidden>
+              <div id="image-frame"></div>
+              <button id="image-discard" class="button" type="button" data-text="imageDiscard">Descartar captura</button>
+            </div>
             <label for="image-language" data-text="imageLanguage">Idioma del texto</label>
             <select id="image-language">
               <option value="es" lang="es-MX">Español (México)</option>

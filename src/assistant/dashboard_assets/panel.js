@@ -42,6 +42,13 @@ const strings = {
     speechTimeout: "La síntesis tardó demasiado. Prueba con una respuesta más corta.",
     speechFailed: "No pude generar o reproducir el audio. Inténtalo otra vez.",
     imageTab: "Imagen", imageFile: "Archivo de imagen", imageFileHelp: "PNG o JPG de hasta 5 MiB.",
+    imageCapture: "Capturar ventana o pestaña", imageDiscard: "Descartar captura", imagePreview: "Vista previa de la captura",
+    imageCaptureChoosing: "Elige una ventana o pestaña en el navegador.",
+    imageCaptureReady: "Revisa la captura y pulsa Leer imagen para extraer el texto.",
+    imageCaptureCancelled: "Captura cancelada o permiso denegado.",
+    imageCaptureSurface: "Elige una ventana o pestaña para continuar.",
+    imageCaptureUnavailable: "La captura requiere Edge o Chrome de escritorio. También puedes cargar un archivo.",
+    imageCaptureFailed: "No pude obtener una imagen de esa ventana o pestaña. Inténtalo otra vez.",
     imageLanguage: "Idioma del texto", imageRead: "Leer imagen", imageText: "Texto extraído", imageReview: "Abrir en Chat",
     imageLoading: "Leyendo la imagen en este equipo…", imageFound: "Puedes corregir el texto antes de abrirlo en Chat.",
     imageInvalid: "No pude abrir esa imagen. Usa un PNG o JPG válido.",
@@ -125,6 +132,13 @@ const strings = {
     speechTimeout: "Speech synthesis took too long. Try a shorter reply.",
     speechFailed: "Could not generate or play the audio. Try again.",
     imageTab: "Image", imageFile: "Image file", imageFileHelp: "PNG or JPG up to 5 MiB.",
+    imageCapture: "Capture window or tab", imageDiscard: "Discard capture", imagePreview: "Capture preview",
+    imageCaptureChoosing: "Choose a window or tab in the browser.",
+    imageCaptureReady: "Review the capture and choose Read image to extract the text.",
+    imageCaptureCancelled: "Capture canceled or permission denied.",
+    imageCaptureSurface: "Choose a window or tab to continue.",
+    imageCaptureUnavailable: "Capture requires desktop Edge or Chrome. You can also upload a file.",
+    imageCaptureFailed: "Could not get an image of that window or tab. Try again.",
     imageLanguage: "Text language", imageRead: "Read image", imageText: "Extracted text", imageReview: "Open in Chat",
     imageLoading: "Reading the image on this computer…", imageFound: "You can edit the text before opening it in Chat.",
     imageInvalid: "Could not open that image. Use a valid PNG or JPG.",
@@ -173,6 +187,9 @@ const byId = (id) => document.getElementById(id);
 const textNodes = document.querySelectorAll("[data-text]");
 const tabs = [...document.querySelectorAll("[data-view]")];
 const dialog = byId("save-dialog");
+const maxImageBytes = 5 * 1024 * 1024;
+const maxImageSide = 4096;
+const maxImagePixels = 12_000_000;
 const voiceStages = {
   idle: { status: "voiceIdle", caption: "voicePrompt", action: "voiceStart" },
   requesting: { status: "voicePreparing", caption: "voicePermission", action: "voiceStart" },
@@ -204,6 +221,7 @@ const state = {
   chatTurns: [], chatRun: null, chatStatus: null, chatPreview: "", chatAudio: null,
   speech: null, speechLanguage: null, speechStatus: null,
   imageBusy: false, imageReady: false, imageStatus: null, imageLanguage: null,
+  imageCapture: null, imageSnapshot: null,
   tasks: [], loadingTasks: true, taskError: null, taskBusy: false,
   gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null,
   confirmation: null, saving: false, notices: {},
@@ -281,6 +299,7 @@ function setView(view, focusTab = false) {
     stopSpeech();
     if (state.chatAudio) stopChat();
   }
+  if (view !== "image" && state.view === "image") cancelImageCapture();
   state.view = view;
   for (const tab of tabs) {
     const selected = tab.dataset.view === view;
@@ -438,11 +457,16 @@ function openChatDraft(text) {
 
 function renderImage() {
   const file = byId("image-file");
-  file.disabled = state.imageBusy;
+  const busy = state.imageBusy || Boolean(state.imageCapture);
+  file.disabled = busy;
   const selector = byId("image-language");
-  selector.disabled = state.imageBusy;
+  selector.disabled = busy;
   selector.value = state.imageLanguage || language;
-  byId("image-read").disabled = state.imageBusy || !file.files.length;
+  byId("image-capture").disabled = busy;
+  byId("image-read").disabled = busy || (!file.files.length && !state.imageSnapshot);
+  byId("image-preview").hidden = !state.imageSnapshot;
+  byId("image-discard").disabled = busy;
+  byId("image-frame").firstElementChild?.setAttribute("aria-label", translate("imagePreview"));
   byId("image-result").hidden = !state.imageReady;
   const status = byId("image-status");
   const detail = state.imageStatus;
@@ -451,16 +475,120 @@ function renderImage() {
   renderChatControls();
 }
 
+function clearImageResult() {
+  byId("image-text").value = "";
+  state.imageReady = false;
+  state.imageStatus = null;
+}
+
+function discardImageSnapshot() {
+  if (!state.imageSnapshot) return;
+  state.imageSnapshot = null;
+  byId("image-frame").replaceChildren();
+  clearImageResult();
+}
+
+function cancelImageCapture() {
+  if (!state.imageCapture) return;
+  state.imageCapture.abort();
+  state.imageStatus = null;
+}
+
+async function drawCaptureFrame(track, signal) {
+  const listeners = new AbortController();
+  const fail = () => new Error("imageCaptureFailed");
+  let timer;
+  let bitmap;
+  try {
+    bitmap = await new Promise((resolve, reject) => {
+      const options = { once: true, signal: listeners.signal };
+      track.addEventListener("ended", () => reject(fail()), options);
+      signal.addEventListener("abort", () => reject(signal.reason), options);
+      timer = setTimeout(() => reject(fail()), 5000);
+      new ImageCapture(track).grabFrame().then((frame) => {
+        if (listeners.signal.aborted) frame.close();
+        else resolve(frame);
+      }, reject);
+    });
+    signal.throwIfAborted();
+    const { width, height } = bitmap;
+    if (!width || !height) throw fail();
+    const scale = Math.min(1, maxImageSide / width, maxImageSide / height, Math.sqrt(maxImagePixels / (width * height)));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.floor(width * scale));
+    canvas.height = Math.max(1, Math.floor(height * scale));
+    canvas.setAttribute("role", "img");
+    canvas.getContext("2d", { alpha: false }).drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } finally {
+    clearTimeout(timer);
+    listeners.abort();
+    bitmap?.close();
+  }
+}
+
+async function captureImage() {
+  if (state.imageBusy || state.imageCapture) return;
+  if (!navigator.mediaDevices?.getDisplayMedia || typeof globalThis.ImageCapture !== "function") {
+    state.imageStatus = { key: "imageCaptureUnavailable", error: true };
+    renderImage();
+    return;
+  }
+  const capture = new AbortController();
+  state.imageCapture = capture;
+  state.imageStatus = { key: "imageCaptureChoosing" };
+  renderImage();
+  try {
+    const options = {
+      video: true, audio: false, monitorTypeSurfaces: "exclude",
+      selfBrowserSurface: "exclude", surfaceSwitching: "exclude",
+    };
+    if (typeof globalThis.CaptureController?.prototype?.setFocusBehavior === "function") {
+      const controller = new CaptureController();
+      controller.setFocusBehavior("no-focus-change");
+      options.controller = controller;
+    }
+    const stream = await navigator.mediaDevices.getDisplayMedia(options);
+    let canvas;
+    try {
+      capture.signal.throwIfAborted();
+      const [track] = stream.getVideoTracks();
+      if (!["browser", "window"].includes(track?.getSettings().displaySurface)) throw new Error("imageCaptureSurface");
+      canvas = await drawCaptureFrame(track, capture.signal);
+    } finally {
+      stream.getTracks().forEach((item) => item.stop());
+    }
+    let blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (blob?.size > maxImageBytes) blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    capture.signal.throwIfAborted();
+    if (!blob?.size) throw new Error("imageCaptureFailed");
+    if (blob.size > maxImageBytes) throw new Error("imageTooLarge");
+    byId("image-file").value = "";
+    byId("image-frame").replaceChildren(canvas);
+    state.imageSnapshot = blob;
+    clearImageResult();
+    state.imageStatus = { key: "imageCaptureReady" };
+  } catch (error) {
+    if (!capture.signal.aborted) {
+      const denied = ["NotAllowedError", "PermissionDeniedError"].includes(error.name);
+      const key = ["imageCaptureSurface", "imageTooLarge"].includes(error.message) ? error.message : "imageCaptureFailed";
+      state.imageStatus = { key: denied ? "imageCaptureCancelled" : key, error: !denied };
+    }
+  } finally {
+    state.imageCapture = null;
+    renderImage();
+  }
+}
+
 async function readImage(event) {
   event.preventDefault();
-  const file = byId("image-file").files[0];
-  if (!file || state.imageBusy) return;
+  const file = state.imageSnapshot || byId("image-file").files[0];
+  if (!file || state.imageBusy || state.imageCapture) return;
   const type = file.type || (/\.png$/i.test(file.name) ? "image/png" : /\.jpe?g$/i.test(file.name) ? "image/jpeg" : "");
   const field = byId("image-text");
-  field.value = "";
-  state.imageReady = false;
-  if (file.size > 5 * 1024 * 1024 || !file.size || !["image/png", "image/jpeg"].includes(type)) {
-    state.imageStatus = { key: file.size > 5 * 1024 * 1024 ? "imageTooLarge" : "imageInvalid", error: true };
+  clearImageResult();
+  if (file.size > maxImageBytes || !file.size || !["image/png", "image/jpeg"].includes(type)) {
+    state.imageStatus = { key: file.size > maxImageBytes ? "imageTooLarge" : "imageInvalid", error: true };
     renderImage();
     return;
   }
@@ -1085,10 +1213,15 @@ byId("voice-action").addEventListener("click", () => {
 byId("voice-cancel").addEventListener("click", cancelCapture);
 byId("voice-review").addEventListener("click", () => openChatDraft(state.transcript?.text || ""));
 byId("image-file").addEventListener("change", () => {
-  byId("image-text").value = "";
-  state.imageStatus = null;
-  state.imageReady = false;
+  discardImageSnapshot();
+  clearImageResult();
   renderImage();
+});
+byId("image-capture").addEventListener("click", captureImage);
+byId("image-discard").addEventListener("click", () => {
+  discardImageSnapshot();
+  renderImage();
+  byId("image-capture").focus();
 });
 byId("image-language").addEventListener("change", (event) => {
   state.imageLanguage = event.target.value;
@@ -1131,6 +1264,9 @@ window.addEventListener("pagehide", () => {
   stopSpeech();
   stopChatAudio();
   cancelCapture();
+  cancelImageCapture();
+  discardImageSnapshot();
+  renderImage();
 });
 byId("task-filter").addEventListener("change", renderTasks);
 byId("refresh-tasks").addEventListener("click", loadTasks);
