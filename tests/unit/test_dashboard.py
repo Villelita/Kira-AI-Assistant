@@ -12,6 +12,7 @@ from unittest.mock import patch
 from src.assistant.chat import CONTEXT_TOKENS, Completion, GenerationCancelled, InferenceError, InferenceUnavailable
 from src.assistant.dashboard import _MAX_CHAT_BYTES, Dashboard, _DashboardRequest
 from src.assistant.gmail import GMAIL_READ_SCOPE, InboxEntry
+from src.assistant.image_ocr import MAX_IMAGE_BYTES, ImageOcrError
 from src.assistant.speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
 from src.assistant.speech import LocalSpeech, SpeechError
 from src.assistant.tasks import TaskStore
@@ -69,6 +70,41 @@ class DashboardTests(unittest.TestCase):
 
     def post(self, path, data):
         return self.request(path, method="POST", data=data)[:2]
+
+    def test_image_upload_requires_a_session_mime_and_allowed_language(self):
+        path = "/api/image/ocr"
+        image = b"\x89PNG\r\n\x1a\nfixture"
+        headers = {"Content-Type": "image/png", "X-Assistant-Image-Language": "es"}
+        with patch.object(self.server.panel.image_ocr, "recognize", return_value="Reunión mañana.") as recognize:
+            for changes, authenticated, status in (
+                ({}, False, 401), ({"Origin": "https://example.invalid"}, True, 403),
+                ({"Content-Type": "image/gif"}, True, 400), ({"X-Assistant-Image-Language": "fr"}, True, 400),
+                ({"Content-Length": MAX_IMAGE_BYTES + 1}, True, 400), ({"Content-Length": 100}, True, 400),
+            ):
+                response = self.request(path, method="POST", data=image, headers=headers | changes,
+                                        authenticated=authenticated)
+                self.assertEqual(response[0], status)
+            recognize.assert_not_called()
+            status, result, metadata = self.request(path, method="POST", data=image, headers=headers)
+            self.assertEqual((status, result), (200, {"text": "Reunión mañana."}))
+            self.assertEqual(metadata["Cache-Control"], "no-store")
+            recognize.assert_called_once_with(image, "image/png", "es")
+        self.assertFalse(self.database.exists())
+
+    def test_image_ocr_releases_the_inference_slot_and_returns_specific_errors(self):
+        path = "/api/image/ocr"
+        headers = {"Content-Type": "image/jpeg", "X-Assistant-Image-Language": "en"}
+        with patch.object(self.server.panel.image_ocr, "recognize") as recognize:
+            with self.server.panel._inference_lock:
+                status, payload, _ = self.request(path, method="POST", data=b"image", headers=headers)
+                self.assertEqual((status, payload), (409, {"error": "imageBusy"}))
+                recognize.assert_not_called()
+            for code, status in (("imageNoText", 422), ("imageDimensions", 422), ("imageUnavailable", 503),
+                                 ("imageTimeout", 504), ("imageFailed", 502)):
+                recognize.side_effect = ImageOcrError(code)
+                self.assertEqual(self.request(path, method="POST", data=b"image", headers=headers)[:2],
+                                 (status, {"error": code}))
+                self.assertFalse(self.server.panel._inference_lock.locked())
 
     def test_assets_are_local_and_responses_disallow_inline_or_cross_site_content(self):
         status, page, headers = self.request("/", authenticated=False)

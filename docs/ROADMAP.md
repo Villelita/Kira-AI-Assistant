@@ -192,6 +192,10 @@ The [local speech evaluation](VOICE_EVALUATION.md) reports word error rate, late
 
 **Implemented with owner approval.** A separate NumPy experiment trains a one-block character Transformer with causal attention and manually derived gradients. Tests verify numerical gradients and masking. The [Transformer report](../research/experiments/TINY_TRANSFORMER.md) compares three seeds with a bigram on held-out synthetic Spanish prompts and records training time, peak working set, and a generated example. Broader language evaluation and larger-context experiments remain research opportunities.
 
+## Phase 4 local image OCR milestone
+
+**Implemented with owner approval.** The dashboard extracts printed text from a selected PNG or JPEG using Windows OCR in Spanish (Mexico) or English (US). The owner can correct the result or select an excerpt before opening an empty Chat draft. The [image OCR evaluation](IMAGE_OCR_EVALUATION.md) reports latency, character error on clean and degraded images, and failure behavior. Scene understanding and approved computer interactions remain separate milestones.
+
 ## Later investment gates
 
 Keep early workloads on the current Windows machine. Revisit GPU-enabled training, larger model downloads, external providers, shared infrastructure, and continuous hosting using the workload measurements from preceding phases. Before a major implementation, present the technical explanation and trade-offs. After approval, add tests, run the evaluation, and update the relevant documents with the observed results.

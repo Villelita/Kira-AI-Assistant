@@ -18,6 +18,7 @@ from unittest.mock import patch
 from src.assistant.chat import Completion, GenerationCancelled, InferenceError
 from src.assistant.dashboard import main
 from src.assistant.gmail import InboxEntry
+from src.assistant.image_ocr import LocalImageOcr
 from src.assistant.llama import LocalLlamaCompletion
 from src.assistant.speech import LocalSpeech, SpeechError, _pcm_wav
 from src.assistant.voice import LocalWhisper, _audio_frames
@@ -68,11 +69,19 @@ def sample_audio(text, language):
     }
     return _pcm_wav([0.08, -0.08] * 24000, 16000)
 
+def recognize_image(data, mime, language):
+    if language == "es":
+        assert mime == "image/png" and data[:4].hex() == "89504e47"
+        return "<b>Confirmación de reunión</b>"
+    assert language == "en" and mime == "image/jpeg" and data[:3].hex() == "ffd8ff"
+    return "Your appointment is on Tuesday at 9:30 AM."
+
 with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"), \\
      patch("src.assistant.dashboard.GmailInbox") as inbox, \\
      patch("src.assistant.dashboard.LocalWhisper") as voice, \\
      patch("src.assistant.dashboard.LocalLlamaCompletion") as chat, \\
-     patch("src.assistant.dashboard.LocalSpeech") as speech:
+     patch("src.assistant.dashboard.LocalSpeech") as speech, \\
+     patch("src.assistant.dashboard.LocalImageOcr") as image_ocr:
     inbox.return_value.list_recent.return_value = [
         InboxEntry("test-message", "sender@example.invalid", subject, datetime(2026, 12, 8, tzinfo=UTC)),
     ]
@@ -80,6 +89,7 @@ with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"),
     voice.return_value.ready.return_value = True
     voice.return_value.transcribe.side_effect = LocalWhisper().transcribe if environ.get("DASHBOARD_VOICE_FIXTURE") else transcribe
     chat.side_effect = LocalLlamaCompletion if environ.get("DASHBOARD_REAL_CHAT") else FakeChat
+    image_ocr.return_value.recognize.side_effect = LocalImageOcr().recognize if environ.get("DASHBOARD_OCR_FIXTURES") else recognize_image
     if environ.get("DASHBOARD_REAL_SPEECH"):
         speech.return_value.synthesize.side_effect = LocalSpeech().synthesize
     else:
@@ -104,7 +114,7 @@ async function until(check, description, timeout = 8000) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-test("local dashboard voice, chat, progressive speech, overview, Tasks and Gmail", { timeout: 235000 }, async (context) => {
+test("local dashboard voice, chat, image OCR, overview, Tasks and Gmail", { timeout: 235000 }, async (context) => {
   const browser = process.env.DASHBOARD_BROWSER || [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -113,6 +123,7 @@ test("local dashboard voice, chat, progressive speech, overview, Tasks and Gmail
   const voiceFixture = process.env.DASHBOARD_VOICE_FIXTURE;
   const realChat = Boolean(process.env.DASHBOARD_REAL_CHAT);
   const realSpeech = Boolean(process.env.DASHBOARD_REAL_SPEECH);
+  const ocrFixtures = process.env.DASHBOARD_OCR_FIXTURES;
   const directory = await mkdtemp(join(tmpdir(), "assistant-dashboard-test-"));
   const profile = join(directory, "profile");
 
@@ -230,12 +241,16 @@ test("local dashboard voice, chat, progressive speech, overview, Tasks and Gmail
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.voice-orbit.outer')).animationName`), "none");
   await click("language");
   assert.equal(await content("voice-status"), "Recording");
-  const recordSeconds = voiceFixture ? 15 : 0.5;
+  const recordSeconds = voiceFixture ? 15 : 1.5;
   await until(() => evaluate(`state.capture?.length > state.capture?.context.sampleRate * ${recordSeconds}`),
     "PCM data from browser", (recordSeconds + 5) * 1000);
   const stop = performance.now();
   await clickVoice();
-  await until(async () => await content("voice-status") === "Transcript", "local transcription result", 48000);
+  await until(async () => {
+    const error = await evaluate("state.voiceError");
+    assert.ok(!error, `Transcription failed: ${error}`);
+    return await content("voice-status") === "Transcript";
+  }, "local transcription result", 48000);
   if (voiceFixture) {
     assert.match(await content("voice-caption"), /plantas.*ropa/i);
     context.diagnostic(`Stop to visible transcript via real Whisper: ${((performance.now() - stop) / 1000).toFixed(2)} s`);
@@ -458,6 +473,64 @@ test("local dashboard voice, chat, progressive speech, overview, Tasks and Gmail
   assert.equal(await evaluate(`document.getElementById('chat-draft').value`), "");
   await click("language");
 
+  const png = resolve(ocrFixtures || directory, "spanish.png");
+  const jpeg = resolve(ocrFixtures || directory, "english.jpg");
+  if (!ocrFixtures) {
+    await writeFile(png, Buffer.from("89504e470d0a1a0a", "hex"));
+    await writeFile(jpeg, Buffer.from("ffd8ffe0", "hex"));
+  }
+  await send("DOM.enable");
+  const { root } = await send("DOM.getDocument");
+  const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "#image-file" });
+  const chatRequestsBeforeImage = requests.filter((path) => path.startsWith("/api/chat")).length;
+  await click("tab-chat");
+  const existingDraft = "Borrador anterior";
+  await draft(existingDraft);
+  await click("tab-image");
+  assert.equal(await content("tab-image"), "Imagen");
+  assert.equal(await evaluate(`document.getElementById('image-language').value`), "es");
+
+  async function readImage(path, expected) {
+    await send("DOM.setFileInputFiles", { files: [path], nodeId });
+    await until(() => evaluate(`!document.getElementById('image-read').disabled`), "selected image file");
+    const before = performance.now();
+    await click("image-read");
+    await until(async () => {
+      const text = await evaluate(`document.getElementById('image-text').value`);
+      assert.ok(!await evaluate(`state.imageStatus?.error`), await content("image-status"));
+      return expected.test(text);
+    }, "visible OCR output", 24000);
+    return (performance.now() - before) / 1000;
+  }
+
+  const spanishSeconds = await readImage(png, /confirmación de reunión/i);
+  assert.equal(await evaluate(`document.querySelector('#view-image b')`), null);
+  if (!ocrFixtures) assert.match(await evaluate(`document.getElementById('image-text').value`), /<b>/);
+  await click("image-chat");
+  assert.equal(await evaluate(`state.view`), "chat");
+  assert.equal(await evaluate(`document.getElementById('chat-draft').value`), existingDraft);
+  assert.match(await content("chat-status"), /Ya tienes un borrador/);
+  await draft("");
+  await click("tab-image");
+  const corrected = "Reunión el miércoles a las 09:30.";
+  await evaluate(`(() => {
+    const field = document.getElementById('image-text');
+    field.value = ${JSON.stringify(`Nota corregida\n${corrected}`)};
+    field.setSelectionRange(field.value.indexOf(${JSON.stringify(corrected)}), field.value.length);
+    field.dispatchEvent(new Event('input'));
+  })()`);
+  await click("image-chat");
+  assert.equal(await evaluate(`document.getElementById('chat-draft').value`), corrected);
+  assert.equal(requests.filter((path) => path.startsWith("/api/chat")).length, chatRequestsBeforeImage);
+
+  await click("language");
+  await click("tab-image");
+  assert.equal(await content("tab-image"), "Image");
+  assert.equal(await evaluate(`document.getElementById('image-language').value`), "en");
+  const englishSeconds = await readImage(jpeg, /your appointment is on tuesday/i);
+  if (ocrFixtures) context.diagnostic(`Read image to visible OCR draft: Spanish ${spanishSeconds.toFixed(2)} s, English ${englishSeconds.toFixed(2)} s`);
+  await click("language");
+
   await evaluate(`document.getElementById('tab-home').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))`);
   assert.deepEqual(await evaluate(`[document.activeElement.id, document.getElementById('view-tasks').hidden, document.getElementById('tab-home').tabIndex]`), ["tab-tasks", false, -1]);
   await evaluate(`document.getElementById('task-title').value = 'Tarea sintética'; document.getElementById('task-form').requestSubmit()`);
@@ -495,7 +568,7 @@ test("local dashboard voice, chat, progressive speech, overview, Tasks and Gmail
 
   for (const width of [1440, 390, 320]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
-    for (const view of ["home", "tasks", "gmail", "chat"]) {
+    for (const view of ["home", "tasks", "gmail", "chat", "image"]) {
       await click(`tab-${view}`);
       assert.ok(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), `${view} overflows at ${width}px`);
     }

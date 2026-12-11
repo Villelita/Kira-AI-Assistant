@@ -51,6 +51,7 @@
           <button id="tab-tasks" type="button" role="tab" aria-selected="false" aria-controls="view-tasks" data-view="tasks" tabindex="-1"><span class="icon icon-tasks" aria-hidden="true"></span><span data-text="tasks">Tareas</span></button>
           <button id="tab-gmail" type="button" role="tab" aria-selected="false" aria-controls="view-gmail" data-view="gmail" tabindex="-1"><span class="icon icon-mail" aria-hidden="true"></span>Gmail</button>
           <button id="tab-chat" type="button" role="tab" aria-selected="false" aria-controls="view-chat" data-view="chat" tabindex="-1" data-text="chatTab">Chat</button>
+          <button id="tab-image" type="button" role="tab" aria-selected="false" aria-controls="view-image" data-view="image" tabindex="-1" data-text="imageTab">Imagen</button>
         </div>
 
         <section id="view-home" role="tabpanel" aria-labelledby="tab-home">
@@ -143,6 +144,25 @@
             </div>
             <p id="chat-status" class="muted" role="status"></p>
           </form>
+        </section>
+        <section id="view-image" role="tabpanel" aria-labelledby="tab-image" hidden>
+          <form id="image-form">
+            <label for="image-file" data-text="imageFile">Archivo de imagen</label>
+            <input id="image-file" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" aria-describedby="image-file-help" required>
+            <p id="image-file-help" class="muted" data-text="imageFileHelp">PNG o JPG de hasta 5 MiB.</p>
+            <label for="image-language" data-text="imageLanguage">Idioma del texto</label>
+            <select id="image-language">
+              <option value="es" lang="es-MX">Español (México)</option>
+              <option value="en" lang="en-US">English (US)</option>
+            </select>
+            <button id="image-read" class="button primary" type="submit" data-text="imageRead" disabled>Leer imagen</button>
+          </form>
+          <p id="image-status" class="image-status muted" role="status"></p>
+          <div id="image-result" class="image-result" hidden>
+            <label for="image-text" data-text="imageText">Texto extraído</label>
+            <textarea id="image-text" rows="7" maxlength="12000" autocomplete="off"></textarea>
+            <button id="image-chat" class="button" type="button" data-text="imageReview">Abrir en Chat</button>
+          </div>
         </section>
       </section>
     </div>
