@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 from src.assistant.chat import Completion, GenerationCancelled, InferenceError
 from src.assistant.dashboard import main
+from src.assistant.diagnostics import diagnose
 from src.assistant.gmail import InboxEntry
 from src.assistant.image_ocr import LocalImageOcr
 from src.assistant.llama import LocalLlamaCompletion
@@ -76,12 +77,23 @@ def recognize_image(data, mime, language):
     assert language == "en" and mime == "image/jpeg" and data[:3].hex() == "ffd8ff"
     return "Your appointment is on Tuesday at 9:30 AM."
 
+def diagnose_fixture(_voice, _speech, _image, *, run):
+    if environ.get("DASHBOARD_REAL_DIAGNOSTICS"):
+        return diagnose(LocalWhisper(), LocalSpeech(), LocalImageOcr(), run=run)
+    engines = ("chat", "transcription", "synthesis", "ocr")
+    statuses = ("passed", "timeout", "unavailable", "failed") if run else ("available", "available", "unavailable", "available")
+    return {"engines": [
+        {"engine": engine, "status": status, "elapsed_ms": 1230 if run and status != "unavailable" else None}
+        for engine, status in zip(engines, statuses, strict=True)
+    ]}
+
 with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"), \\
      patch("src.assistant.dashboard.GmailInbox") as inbox, \\
      patch("src.assistant.dashboard.LocalWhisper") as voice, \\
      patch("src.assistant.dashboard.LocalLlamaCompletion") as chat, \\
      patch("src.assistant.dashboard.LocalSpeech") as speech, \\
-     patch("src.assistant.dashboard.LocalImageOcr") as image_ocr:
+     patch("src.assistant.dashboard.LocalImageOcr") as image_ocr, \\
+     patch("src.assistant.dashboard.diagnose", side_effect=diagnose_fixture):
     inbox.return_value.list_recent.return_value = [
         InboxEntry("test-message", "sender@example.invalid", subject, datetime(2026, 12, 8, tzinfo=UTC)),
     ]
@@ -114,7 +126,7 @@ async function until(check, description, timeout = 8000) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-test("local dashboard voice, chat, image OCR, display capture, overview, Tasks and Gmail", { timeout: 235000 }, async (context) => {
+test("local dashboard voice, chat, image OCR, capture, diagnostics, Tasks and Gmail", { timeout: 235000 }, async (context) => {
   const browser = process.env.DASHBOARD_BROWSER || [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -125,6 +137,7 @@ test("local dashboard voice, chat, image OCR, display capture, overview, Tasks a
   const realSpeech = Boolean(process.env.DASHBOARD_REAL_SPEECH);
   const ocrFixtures = process.env.DASHBOARD_OCR_FIXTURES;
   const nativeCapture = process.env.DASHBOARD_NATIVE_CAPTURE === "tab";
+  const realDiagnostics = Boolean(process.env.DASHBOARD_REAL_DIAGNOSTICS);
   const captureTitle = `Kira synthetic notice ${process.pid}`;
   const directory = await mkdtemp(join(tmpdir(), "assistant-dashboard-test-"));
   const profile = join(directory, "profile");
@@ -697,6 +710,38 @@ test("local dashboard voice, chat, image OCR, display capture, overview, Tasks a
   await until(async () => await content("count-open") === "1", "confirmed Gmail task");
   await click("disconnect-gmail");
   await until(async () => await content("home-gmail-title") === "Abrir Gmail", "cleared Gmail shortcut");
+
+  await click("tab-home");
+  assert.ok(!requests.includes("/api/diagnostics"));
+  assert.equal(await content("diagnostics-check"), "Comprobar motores locales");
+  assert.equal(await evaluate("document.querySelector('#diagnostics-run').hidden"), true);
+  await click("diagnostics-check");
+  await until(async () => (await content("diagnostics-status")).includes("motores detectados"), "engine prerequisites");
+  assert.match(await content("diagnostics-results"), /Requisitos detectados/);
+  assert.doesNotMatch(await content("diagnostics-results"), /Prueba superada/);
+  const startedDiagnostics = performance.now();
+  await evaluate(`(() => {
+    const run = document.querySelector('#diagnostics-run');
+    run.click();
+    run.click();
+  })()`);
+  await until(async () => (await content("diagnostics-status")).includes("terminadas"), "completed engine probes", 55000);
+  const { engines } = await evaluate("state.diagnostics");
+  assert.deepEqual(engines.map((row) => row.status),
+    realDiagnostics ? ["passed", "passed", "passed", "passed"] : ["passed", "timeout", "unavailable", "failed"]);
+  assert.equal(requests.filter((path) => path === "/api/diagnostics").length, 2);
+  assert.match(await content("diagnostics-results"), /Prueba superada/);
+  if (!realDiagnostics) {
+    assert.match(await content("diagnostics-results"), /Tiempo agotado/);
+    assert.match(await content("diagnostics-results"), /No disponible/);
+    assert.match(await content("diagnostics-results"), /La prueba falló/);
+  } else {
+    context.diagnostic(`Engine probes in Edge: ${engines.map(({ engine, elapsed_ms }) => `${engine} ${elapsed_ms} ms`).join(", ")}. Click to result: ${((performance.now() - startedDiagnostics) / 1000).toFixed(2)} s.`);
+  }
+  await click("language");
+  assert.equal(await content("diagnostics-check"), "Check local engines");
+  assert.match(await content("diagnostics-results"), /Test passed/);
+  await click("language");
 
   for (const width of [1440, 390, 320]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });

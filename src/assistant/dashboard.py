@@ -22,6 +22,7 @@ from unicodedata import category
 
 from .chat import ContextBudgetExceeded, GenerationCancelled, InferenceError, InferenceUnavailable, Turn, respond
 from .commitments import Candidate, MAX_CANDIDATES, extract_mail_commitments
+from .diagnostics import diagnose
 from .gmail import GMAIL_READ_SCOPE, MAX_INBOX_RESULTS, GmailError, GmailInbox, authorize_gmail
 from .gmail_tasks import gmail_task_title, save_gmail_task, suggested_deadline
 from .image_ocr import MAX_IMAGE_BYTES, OCR_FORMATS, OCR_LANGUAGES, ImageOcrError, LocalImageOcr
@@ -137,6 +138,19 @@ class Dashboard:
 
     def voice_status(self) -> dict:
         return {"ready": self.voice.ready(), "max_seconds": MAX_SECONDS}
+
+    def engine_status(self) -> dict:
+        return diagnose(self.voice, self.speech, self.image_ocr, run=False)
+
+    def test_engines(self, payload: dict) -> dict:
+        if set(payload) != {"run"} or payload["run"] is not True:
+            raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest")
+        if not self._inference_lock.acquire(blocking=False):
+            raise PanelError(HTTPStatus.CONFLICT, "diagnosticsBusy")
+        try:
+            return diagnose(self.voice, self.speech, self.image_ocr, run=True)
+        finally:
+            self._inference_lock.release()
 
     def transcribe(self, content: bytes, language: str) -> dict:
         if not self._inference_lock.acquire(blocking=False):
@@ -467,6 +481,7 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 return
             route = {
                 "/api/tasks": panel.list_tasks, "/api/gmail": panel.gmail_status, "/api/voice": panel.voice_status,
+                "/api/diagnostics": panel.engine_status,
             }.get(self.path)
             if route is not None:
                 self._json(HTTPStatus.OK, route())
@@ -501,6 +516,7 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, panel.transcribe(audio, languages[0]))
                 return
             post = {
+                "/api/diagnostics": panel.test_engines,
                 "/api/tasks/add": panel.add_task, "/api/tasks/complete": panel.complete_task,
                 "/api/gmail/connect": panel.connect, "/api/gmail/disconnect": panel.disconnect,
                 "/api/gmail/review": panel.review_message, "/api/gmail/save": panel.save_suggestion,

@@ -85,7 +85,9 @@ class LocalSpeech:
             (MODEL_ROOT / filename).is_file() for filename in MODEL_FILES.values()
         )
 
-    def synthesize(self, text: object, language: object, *, cancel: Event | None = None) -> bytes:
+    def synthesize(
+        self, text: object, language: object, *, cancel: Event | None = None, timeout: float = TIMEOUT_SECONDS,
+    ) -> bytes:
         text, language = speech_input(text, language)
         if not self.ready():
             raise SpeechError("speechUnavailable")
@@ -97,11 +99,11 @@ class LocalSpeech:
         try:
             if cancel is None:
                 result = subprocess.run(command, cwd=PROJECT_ROOT, env=environment, input=payload,
-                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=TIMEOUT_SECONDS,
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout,
                                         creationflags=creation_flags)
             else:
                 result = _run_cancellable_console(command, PROJECT_ROOT, environment, creation_flags,
-                                                 TIMEOUT_SECONDS, cancel, payload, None)
+                                                 timeout, cancel, payload, None)
         except subprocess.TimeoutExpired:
             raise SpeechError("speechTimeout") from None
         except OSError:
