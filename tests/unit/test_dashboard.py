@@ -13,8 +13,9 @@ from src.assistant.chat import CONTEXT_TOKENS, Completion, GenerationCancelled, 
 from src.assistant.dashboard import _MAX_CHAT_BYTES, Dashboard, _DashboardRequest
 from src.assistant.gmail import GMAIL_READ_SCOPE, InboxEntry
 from src.assistant.image_ocr import MAX_IMAGE_BYTES, ImageOcrError
+from src.assistant.llama import ConsoleInferenceTimeout
 from src.assistant.speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
-from src.assistant.speech import LocalSpeech, SpeechError
+from src.assistant.speech import LocalSpeech, SpeechError, _pcm_wav
 from src.assistant.tasks import TaskStore
 from src.assistant.voice import MAX_AUDIO_BYTES, MAX_SECONDS, VoiceError
 
@@ -70,6 +71,85 @@ class DashboardTests(unittest.TestCase):
 
     def post(self, path, data):
         return self.request(path, method="POST", data=data)[:2]
+
+    def test_diagnostics_status_reads_only_prerequisites_and_requires_a_local_session(self):
+        path = "/api/diagnostics"
+        panel = self.server.panel
+        with (
+            patch("src.assistant.diagnostics.LocalLlamaCompletion", side_effect=InferenceUnavailable("private path")),
+            patch.object(panel.voice, "ready", return_value=True),
+            patch.object(panel.speech, "ready", return_value=False),
+            patch.object(panel.image_ocr, "ready", return_value=True),
+            patch.object(panel.voice, "transcribe") as transcribe,
+            patch.object(panel.speech, "synthesize") as synthesize,
+            patch.object(panel.image_ocr, "recognize") as recognize,
+        ):
+            self.assertEqual(self.request(path, authenticated=False)[0], 401)
+            self.assertEqual(self.request(path, method="POST", data={"run": True}, authenticated=False)[0], 401)
+            self.assertEqual(self.request(path, headers={"Origin": "https://example.invalid"})[0], 403)
+            self.assertEqual(self.request(path, method="POST", data={"run": True},
+                                          headers={"Origin": "https://example.invalid"})[0], 403)
+            for payload in ({}, {"run": False}, {"run": 1}, {"run": True, "command": "not allowed"}):
+                self.assertEqual(self.post(path, payload), (400, {"error": "invalidRequest"}))
+            with panel._inference_lock:
+                self.assertEqual(self.post(path, {"run": True}), (409, {"error": "diagnosticsBusy"}))
+                status, report, headers = self.request(path)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertEqual(report, {"engines": [
+                {"engine": "chat", "status": "unavailable", "elapsed_ms": None},
+                {"engine": "transcription", "status": "available", "elapsed_ms": None},
+                {"engine": "synthesis", "status": "unavailable", "elapsed_ms": None},
+                {"engine": "ocr", "status": "available", "elapsed_ms": None},
+            ]})
+            for probe in (transcribe, synthesize, recognize):
+                probe.assert_not_called()
+        self.assertFalse(self.database.exists())
+        self.assertFalse(self.credentials.exists())
+
+    def test_diagnostics_run_uses_fixed_samples_and_reports_only_safe_outcomes(self):
+        panel = self.server.panel
+        path = "/api/diagnostics"
+        audio = _pcm_wav([0.1] * 8000, 16000)
+        with (
+            patch("src.assistant.diagnostics.LocalLlamaCompletion") as chat,
+            patch.object(panel.voice, "ready", return_value=True),
+            patch.object(panel.speech, "ready", return_value=True),
+            patch.object(panel.image_ocr, "ready", return_value=True),
+            patch.object(panel.voice, "transcribe", return_value="Local test passed.") as transcribe,
+            patch.object(panel.speech, "synthesize", return_value=audio) as synthesize,
+            patch.object(panel.image_ocr, "recognize", return_value="LOCAL TEST PASSED") as recognize,
+        ):
+            chat.return_value.complete.return_value = Completion("Local test passed.", 4)
+            status, report = self.post(path, {"run": True})
+            self.assertEqual(status, 200)
+            self.assertEqual({row["engine"]: row["status"] for row in report["engines"]},
+                             dict.fromkeys(("chat", "transcription", "synthesis", "ocr"), "passed"))
+            for row in report["engines"]:
+                self.assertEqual(set(row), {"engine", "status", "elapsed_ms"})
+                self.assertIsInstance(row["elapsed_ms"], int)
+                self.assertGreaterEqual(row["elapsed_ms"], 0)
+            self.assertIn("Local test passed.", chat.return_value.complete.call_args.args[0][0]["content"])
+            self.assertEqual(chat.return_value.complete.call_args.kwargs, {"timeout": 12})
+            self.assertTrue(transcribe.call_args.args[0].startswith(b"RIFF"))
+            self.assertEqual(transcribe.call_args.args[1:], ("en",))
+            self.assertEqual(transcribe.call_args.kwargs, {"timeout": 12})
+            synthesize.assert_called_once_with("Local test passed.", "en", timeout=12)
+            self.assertTrue(recognize.call_args.args[0].startswith(b"\x89PNG"))
+            self.assertEqual(recognize.call_args.args[1:], ("image/png", "en"))
+            self.assertEqual(recognize.call_args.kwargs, {"timeout": 12})
+
+            chat.return_value.complete.side_effect = ConsoleInferenceTimeout("private path")
+            transcribe.side_effect = VoiceError("voiceTimeout")
+            synthesize.return_value = _pcm_wav([0.0] * 8000, 16000)
+            recognize.side_effect = ImageOcrError("imageUnavailable")
+            status, report = self.post(path, {"run": True})
+            self.assertEqual(status, 200)
+            self.assertEqual([row["status"] for row in report["engines"]],
+                             ["timeout", "timeout", "failed", "unavailable"])
+            self.assertNotIn("private path", str(report))
+            self.assertFalse(panel._inference_lock.locked())
+        self.assertFalse(self.database.exists())
 
     def test_image_upload_requires_a_session_mime_and_allowed_language(self):
         path = "/api/image/ocr"

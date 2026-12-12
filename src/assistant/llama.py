@@ -346,6 +346,10 @@ class _ConsolePreview:
             self.started = True
 
 
+class ConsoleInferenceTimeout(InferenceError):
+    """The local console process exceeded its deadline."""
+
+
 class LocalLlamaCompletion:
     """One-shot Qwen conversation inference using the portable console tools."""
 
@@ -383,8 +387,10 @@ class LocalLlamaCompletion:
                 )
         except UnicodeError as error:
             raise InferenceError("The local model returned invalid UTF-8.") from error
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise InferenceError("The local console engine failed or timed out.") from error
+        except subprocess.TimeoutExpired as error:
+            raise ConsoleInferenceTimeout("The local console engine timed out.") from error
+        except OSError as error:
+            raise InferenceError("The local console engine failed.") from error
         if result.returncode:
             raise InferenceError(f"The local console engine exited with status {result.returncode}.")
         return result.stdout
@@ -401,7 +407,7 @@ class LocalLlamaCompletion:
         return len(tokens)
 
     def complete(
-        self, messages: list[Message], max_tokens: int, emit: Callable[[str], None]
+        self, messages: list[Message], max_tokens: int, emit: Callable[[str], None], *, timeout: int = 45,
     ) -> Completion:
         preview = _ConsolePreview(emit) if self.cancel is not None else None
         with TemporaryDirectory(prefix="assistant-chat-") as directory:
@@ -413,7 +419,7 @@ class LocalLlamaCompletion:
                 "--n-gpu-layers", "0", "--temp", "0", "--seed", str(GENERATION_SEED), "--no-warmup",
                 "--color", "off", "--no-display-prompt", "--no-conversation", "--no-escape", "--no-context-shift",
                 "--simple-io",
-            ], timeout=45, consume=preview.consume if preview is not None else None)
+            ], timeout=timeout, consume=preview.consume if preview is not None else None)
         try:
             text = result.decode("utf-8").strip().removesuffix("[end of text]").strip()
         except UnicodeError as error:

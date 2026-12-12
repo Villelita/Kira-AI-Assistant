@@ -68,6 +68,14 @@
             <span class="row-copy"><strong id="home-gmail-title" class="row-title">Abrir Gmail</strong><span id="home-gmail-detail" class="row-date">Conecta tu cuenta para listar los correos recientes.</span></span>
             <span class="shortcut-arrow" aria-hidden="true">→</span>
           </button>
+          <section class="engine-diagnostics" aria-labelledby="diagnostics-check">
+            <div class="actions">
+              <button id="diagnostics-check" class="button" type="button" data-text="diagnosticsCheck">Comprobar motores locales</button>
+              <button id="diagnostics-run" class="button" type="button" data-text="diagnosticsRun" hidden>Ejecutar pruebas</button>
+            </div>
+            <p id="diagnostics-status" class="muted" role="status" hidden></p>
+            <dl id="diagnostics-results" class="engine-results" hidden></dl>
+          </section>
         </section>
 
         <section id="view-tasks" role="tabpanel" aria-labelledby="tab-tasks" hidden>

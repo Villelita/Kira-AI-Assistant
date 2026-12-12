@@ -125,6 +125,15 @@ p { line-height: 1.55; }
 .card-heading { display: flex; justify-content: space-between; align-items: center; min-height: 36px; gap: 10px; }
 .summary-heading .button { padding-inline: 5px; }
 .rows { margin-top: 8px; }
+.engine-diagnostics { margin-top: 16px; }
+.engine-diagnostics p { margin: 10px 0 0; font-size: .87rem; }
+.engine-diagnostics p.error { color: var(--warning); }
+.engine-results { margin: 8px 0 0; }
+.engine-results > div { display: flex; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.engine-results dt, .engine-results dd { margin: 0; font-size: .87rem; overflow-wrap: anywhere; }
+.engine-results dd { color: var(--muted); }
+.engine-results dd[data-status="passed"] { color: var(--success); }
+.engine-results dd[data-status="failed"], .engine-results dd[data-status="timeout"] { color: var(--warning); }
 .mail-shortcut { display: flex; align-items: center; gap: 10px; min-height: 52px; width: 100%; margin-top: 10px; padding: 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--tint); color: var(--ink); text-align: start; }
 .mail-shortcut:hover:not(:disabled) { border-color: var(--primary); }
 .shortcut-icon, .task-marker { display: grid; place-items: center; flex: 0 0 29px; height: 29px; border-radius: 7px; background: var(--tint); color: var(--primary); }

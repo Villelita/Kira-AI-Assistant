@@ -4,6 +4,14 @@ const strings = {
   es: {
     brand: "Kira", tasks: "Tareas", local: "Panel local",
     overviewTitle: "Vista general", overviewTab: "Resumen", overviewTabs: "Secciones de la vista general",
+    diagnosticsCheck: "Comprobar motores locales", diagnosticsRun: "Ejecutar pruebas",
+    diagnosticsChecking: "Comprobando los requisitos locales…", diagnosticsTesting: "Probando los motores con muestras sintéticas…",
+    diagnosticsReady: "Ejecuta las pruebas para verificar que los motores detectados responden.",
+    diagnosticsEmpty: "No se detectaron motores para probar.",
+    diagnosticsDone: "Pruebas locales terminadas.", diagnosticsBusy: "Hay otro motor en uso. Inténtalo cuando termine.",
+    diagnosticsChat: "Chat", diagnosticsTranscription: "Transcripción", diagnosticsSynthesis: "Síntesis de voz", diagnosticsOcr: "Lectura de imágenes",
+    diagnosticsAvailable: "Requisitos detectados", diagnosticsUnavailable: "No disponible",
+    diagnosticsPassed: "Prueba superada", diagnosticsFailed: "La prueba falló", diagnosticsTimeout: "Tiempo agotado",
     voiceTitle: "Transcripción por voz", voiceLabel: "Voz local", voiceIdle: "En espera",
     voicePrompt: "Graba una frase para verla en texto.", voiceStart: "Grabar voz", voiceListening: "Grabando",
     voicePreparing: "Preparando micrófono", voicePermission: "Si el navegador te lo pide, permite el acceso al micrófono.",
@@ -94,6 +102,14 @@ const strings = {
   en: {
     brand: "Kira", tasks: "Tasks", local: "Local dashboard",
     overviewTitle: "At a glance", overviewTab: "Overview", overviewTabs: "Overview sections",
+    diagnosticsCheck: "Check local engines", diagnosticsRun: "Run tests",
+    diagnosticsChecking: "Checking local prerequisites…", diagnosticsTesting: "Testing engines with synthetic samples…",
+    diagnosticsReady: "Run the tests to verify that the detected engines respond.",
+    diagnosticsEmpty: "No engines were detected for testing.",
+    diagnosticsDone: "Local tests finished.", diagnosticsBusy: "An engine is in use. Try again when it finishes.",
+    diagnosticsChat: "Chat", diagnosticsTranscription: "Transcription", diagnosticsSynthesis: "Speech synthesis", diagnosticsOcr: "Image OCR",
+    diagnosticsAvailable: "Prerequisites detected", diagnosticsUnavailable: "Unavailable",
+    diagnosticsPassed: "Test passed", diagnosticsFailed: "Test failed", diagnosticsTimeout: "Timed out",
     voiceTitle: "Speech transcription", voiceLabel: "Local voice", voiceIdle: "Standing by",
     voicePrompt: "Record a phrase to see it as text.", voiceStart: "Record voice", voiceListening: "Recording",
     voicePreparing: "Preparing your microphone", voicePermission: "Allow microphone access if your browser asks.",
@@ -222,6 +238,7 @@ const state = {
   speech: null, speechLanguage: null, speechStatus: null,
   imageBusy: false, imageReady: false, imageStatus: null, imageLanguage: null,
   imageCapture: null, imageSnapshot: null,
+  diagnostics: { engines: null, busy: false, status: null, error: false },
   tasks: [], loadingTasks: true, taskError: null, taskBusy: false,
   gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null,
   confirmation: null, saving: false, notices: {},
@@ -964,6 +981,59 @@ function renderTasks() {
     : [element("p", "empty", translate("noFilter"))]));
 }
 
+const engineLabels = {
+  chat: "diagnosticsChat", transcription: "diagnosticsTranscription", synthesis: "diagnosticsSynthesis", ocr: "diagnosticsOcr",
+};
+const engineStatuses = {
+  available: "diagnosticsAvailable", unavailable: "diagnosticsUnavailable", passed: "diagnosticsPassed",
+  failed: "diagnosticsFailed", timeout: "diagnosticsTimeout",
+};
+
+function renderDiagnostics() {
+  const { engines, busy, status, error } = state.diagnostics;
+  const check = byId("diagnostics-check");
+  const run = byId("diagnostics-run");
+  check.disabled = busy;
+  run.hidden = !engines;
+  run.disabled = busy || !engines?.some((item) => item.status !== "unavailable");
+  const notice = byId("diagnostics-status");
+  notice.hidden = !status;
+  notice.textContent = status ? translate(status) : "";
+  notice.classList.toggle("error", error);
+  const results = byId("diagnostics-results");
+  results.hidden = !engines;
+  const format = new Intl.NumberFormat(language === "es" ? "es-MX" : "en-US", { maximumFractionDigits: 2 });
+  results.replaceChildren(...(engines || []).map(({ engine, status: outcome, elapsed_ms: elapsed }) => {
+    const row = element("div");
+    const time = elapsed === null ? "" : ` · ${format.format(elapsed / 1000)} s`;
+    const value = element("dd", "", translate(engineStatuses[outcome]) + time);
+    value.dataset.status = outcome;
+    row.append(element("dt", "", translate(engineLabels[engine])), value);
+    return row;
+  }));
+}
+
+async function checkDiagnostics(run = false) {
+  const diagnostic = state.diagnostics;
+  if (diagnostic.busy) return;
+  diagnostic.busy = true;
+  diagnostic.error = false;
+  diagnostic.status = run ? "diagnosticsTesting" : "diagnosticsChecking";
+  renderDiagnostics();
+  try {
+    const data = await request("/api/diagnostics", run ? { run: true } : undefined);
+    diagnostic.engines = data.engines;
+    const available = data.engines.some((item) => item.status === "available");
+    diagnostic.status = run ? "diagnosticsDone" : available ? "diagnosticsReady" : "diagnosticsEmpty";
+  } catch (error) {
+    diagnostic.error = true;
+    diagnostic.status = Object.hasOwn(strings[language], error.message) ? error.message : "localError";
+  } finally {
+    diagnostic.busy = false;
+    renderDiagnostics();
+  }
+}
+
 async function loadTasks() {
   state.loadingTasks = true;
   renderTasks();
@@ -1177,6 +1247,7 @@ function renderLanguage() {
   renderGmail();
   renderConfirmation();
   renderImage();
+  renderDiagnostics();
 }
 
 byId("language").addEventListener("click", () => {
@@ -1270,6 +1341,8 @@ window.addEventListener("pagehide", () => {
 });
 byId("task-filter").addEventListener("change", renderTasks);
 byId("refresh-tasks").addEventListener("click", loadTasks);
+byId("diagnostics-check").addEventListener("click", () => checkDiagnostics());
+byId("diagnostics-run").addEventListener("click", () => checkDiagnostics(true));
 byId("connect-gmail").addEventListener("click", () => gmailOperation("connect"));
 byId("disconnect-gmail").addEventListener("click", () => gmailOperation("disconnect"));
 

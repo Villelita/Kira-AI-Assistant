@@ -16,6 +16,7 @@ MODEL = LOCAL_ROOT / "models" / "ggml-base.bin"
 SAMPLE_RATE = 16000
 MAX_SECONDS = 20
 MAX_AUDIO_BYTES = 44 + SAMPLE_RATE * MAX_SECONDS * 2
+TIMEOUT_SECONDS = 45
 LANGUAGES = frozenset({"es", "en"})
 
 
@@ -53,7 +54,7 @@ class LocalWhisper:
     def ready(self) -> bool:
         return self.engine.is_file() and self.model.is_file()
 
-    def transcribe(self, content: bytes, language: str) -> str:
+    def transcribe(self, content: bytes, language: str, *, timeout: float = TIMEOUT_SECONDS) -> str:
         if language not in LANGUAGES:
             raise VoiceError("voiceAudio")
         frames = _audio_frames(content)
@@ -75,7 +76,8 @@ class LocalWhisper:
                     [str(self.engine), "-m", str(self.model), "-f", str(source), "-l", language,
                      "--no-gpu", "--threads", "6", "--no-timestamps", "--output-txt", "--output-file", str(output)],
                     cwd=self.engine.parent, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    stdin=subprocess.DEVNULL, timeout=45, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                    stdin=subprocess.DEVNULL, timeout=timeout,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                 )
                 if process.returncode:
                     raise VoiceError("voiceFailed")

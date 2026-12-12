@@ -23,17 +23,25 @@ class ImageOcrError(Exception):
 
 
 class LocalImageOcr:
-    def recognize(self, content: bytes, mime: str, language: str) -> str:
+    @staticmethod
+    def _windows_shell() -> Path | None:
+        system_root = os.environ.get("SystemRoot")
+        if not system_root:
+            return None
+        shell = Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        return shell if shell.is_file() else None
+
+    def ready(self) -> bool:
+        return self._windows_shell() is not None and _WORKER.is_file()
+
+    def recognize(self, content: bytes, mime: str, language: str, *, timeout: float = TIMEOUT_SECONDS) -> str:
         if mime not in OCR_FORMATS or language not in OCR_LANGUAGES or len(content) > MAX_IMAGE_BYTES:
             raise ImageOcrError("imageInvalid")
         image_format, signature = OCR_FORMATS[mime]
         if not content.startswith(signature):
             raise ImageOcrError("imageInvalid")
-        system_root = os.environ.get("SystemRoot")
-        if not system_root:
-            raise ImageOcrError("imageUnavailable")
-        windows_shell = Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-        if not windows_shell.is_file():
+        windows_shell = self._windows_shell()
+        if windows_shell is None or not _WORKER.is_file():
             raise ImageOcrError("imageUnavailable")
 
         # Keep the interpreter command fixed. The file reference and language enter through stdin.
@@ -49,7 +57,7 @@ class LocalImageOcr:
                 result = subprocess.run(
                     [str(windows_shell), "-NoProfile", "-NonInteractive", "-EncodedCommand", script],
                     env=environment, input=request, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    timeout=TIMEOUT_SECONDS, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                    timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                 )
         except subprocess.TimeoutExpired:
             raise ImageOcrError("imageTimeout") from None
