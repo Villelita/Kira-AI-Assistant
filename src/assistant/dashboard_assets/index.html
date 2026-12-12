@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira</title>
   <link rel="stylesheet" href="/panel.css">
+  <script defer src="/reminder-draft.js"></script>
   <script defer src="/panel.js"></script>
 </head>
 <body>
@@ -191,6 +192,29 @@
       <button id="cancel-save" type="button" class="button" data-text="cancel">Cancelar</button>
       <button id="confirm-save" type="button" class="button primary" data-text="save">Guardar tarea</button>
     </div>
+  </dialog>
+  <dialog id="reminder-dialog" aria-labelledby="reminder-heading">
+    <h2 id="reminder-heading" data-text="reminderHeading">Recordatorio local</h2>
+    <form id="reminder-form">
+      <div id="reminder-fields" class="reminder-fields">
+        <label for="reminder-text" data-text="reminderLabel">Qué recordar</label>
+        <input id="reminder-text" type="text" maxlength="240" autocomplete="off">
+        <label for="reminder-when" data-text="reminderWhen">Fecha y hora local</label>
+        <input id="reminder-when" type="datetime-local" step="1" aria-describedby="reminder-zone">
+        <p id="reminder-zone" class="muted"></p>
+      </div>
+      <div id="reminder-reviewed" hidden>
+        <strong id="reminder-preview-text"></strong>
+        <time id="reminder-preview-time"></time>
+      </div>
+      <p id="reminder-status" class="muted reminder-status" role="status" hidden></p>
+      <div class="actions dialog-actions">
+        <button id="reminder-cancel" class="button" type="button" data-text="cancel">Cancelar</button>
+        <button id="reminder-edit" class="button" type="button" data-text="reminderEdit" hidden>Editar</button>
+        <button id="reminder-review" class="button primary" type="submit" data-text="reminderReview">Revisar</button>
+        <button id="reminder-save" class="button primary" type="button" data-text="reminderSave" hidden>Confirmar recordatorio</button>
+      </div>
+    </form>
   </dialog>
 </body>
 </html>

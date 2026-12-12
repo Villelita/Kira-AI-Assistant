@@ -15,7 +15,7 @@ Production and research share this roadmap. Each milestone is independently test
 
 The owner directed the project to finish Phase 4, return to the remaining Phase 3 work, and then begin Phase 5. This is the order for the remaining work. Existing milestones retain their individual acceptance evidence. [Decision log](DECISIONS.md)
 
-1. **Phase 4.** Complete a supervised action from Chat, show partial transcription during microphone capture and measure its latency and accuracy, and evaluate scene understanding on explicitly selected images on the current hardware. Finish the real Windows window capture check by comparing the visible OCR output with the synthetic Notepad reference. The owner reported seeing the preview, and the text comparison remains pending.
+1. **Phase 4.** The supervised Chat reminder has passed its [acceptance checks](CHAT_REMINDER_EVALUATION.md). Next, show partial transcription during microphone capture and measure its latency and accuracy, and evaluate scene understanding on explicitly selected images on the current hardware. Finish the real Windows window capture check by comparing the visible OCR output with the synthetic Notepad reference. The owner reported seeing the preview, and the text comparison remains pending.
 2. **Phase 3.** Finish calendar and appointment workflows, permission-scoped web and MCP tools, and explicitly authorized Gmail sending. The local reminder, task, commitment extraction, and Gmail read and draft milestones already have their own evidence.
 3. **Phase 5.** Begin telephony and consent workflows, predictive analytics and Power BI monitoring, and the 24/7 deployment assessment after the Phase 3 work is accepted.
 
@@ -212,13 +212,9 @@ The [local speech evaluation](VOICE_EVALUATION.md) reports word error rate, late
 
 **Implemented with owner approval.** Overview checks prerequisites and runs optional synthetic probes for Chat, transcription, speech synthesis, and OCR. The [evaluation](ENGINE_DIAGNOSTICS_EVALUATION.md) records healthy runs, individual latencies, missing prerequisites, and timeout and contention behavior.
 
-## Proposed Phase 4 supervised reminders from Chat
+## Phase 4 supervised reminders from Chat
 
-A direct Spanish request in Chat produces a preview of one local reminder. The preview shows the text and resolved date, time, and time zone. Ambiguous or elapsed deadlines require clarification or correction. Confirmation is a separate action tied to the authenticated dashboard session and the reviewed values. A change to those values requires a fresh preview.
-
-Start with explicit phrases and a bounded date and time parser. This gives predictable behavior for supported requests. Model-assisted parsing could cover more phrasings and would require a separate accuracy evaluation. Use the existing reminder store and watcher. Save the reminder, confirmation receipt, and sanitized audit outcome in one transaction so repeated confirmations return the same reminder.
-
-Use synthetic requests to verify review, edit, cancellation, expired and mismatched confirmations, repeat submissions, and due delivery after a restart. Include instruction-like text from OCR or email and verify that it cannot authorize a write. Report which date expressions the parser handles and measure preview latency.
+**Implemented with owner approval.** Direct Spanish requests in Chat can preview one local reminder with its text, date, time, and time zone. Edits require a new preview, and explicit confirmation saves one reminder and its audit receipt. The [evaluation](CHAT_REMINDER_EVALUATION.md) covers ambiguous times, edited and canceled previews, expired and repeated confirmations, OCR draft isolation, and delivery after restarting the watcher.
 
 ## Later investment gates
 

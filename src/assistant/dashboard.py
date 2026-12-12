@@ -30,6 +30,7 @@ from .knowledge import KnowledgeError
 from .llama import LOCAL_ROOT, LOOPBACK, LocalLlamaCompletion
 from .mail import MailError, inspect_mime
 from .mail_summary import summarize_mail
+from .reminder_actions import ReminderActionError, ReminderActions
 from .reminders import ReminderError, absolute_deadline
 from .speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
 from .speech import LocalSpeech, SpeechError
@@ -43,6 +44,7 @@ _ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/panel.css": ("panel.css", "text/css; charset=utf-8"),
     "/panel.js": ("panel.js", "text/javascript; charset=utf-8"),
+    "/reminder-draft.js": ("reminder-draft.js", "text/javascript; charset=utf-8"),
     "/voice-capture.js": ("voice-capture.js", "text/javascript; charset=utf-8"),
 }
 _MAX_REQUEST_BYTES = 8192
@@ -128,6 +130,7 @@ class Dashboard:
         self.voice = LocalWhisper()
         self.speech = LocalSpeech()
         self.image_ocr = LocalImageOcr()
+        self.reminder_actions = ReminderActions(database)
         self._inference_lock = Lock()
         self._chat_lock = Lock()
         self._active_chat: tuple[str, Event] | None = None
@@ -487,6 +490,14 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, route())
                 return
         if self.command == "POST":
+            reminder_action = {
+                "/api/chat/reminders/preview": panel.reminder_actions.preview,
+                "/api/chat/reminders/confirm": panel.reminder_actions.confirm,
+                "/api/chat/reminders/cancel": panel.reminder_actions.cancel,
+            }.get(self.path)
+            if reminder_action is not None:
+                self._json(HTTPStatus.OK, reminder_action(self._read_json(), self.server.session_key))
+                return
             if self.path == "/api/image/ocr":
                 languages = self.headers.get_all(_IMAGE_LANGUAGE_HEADER) or []
                 mime = self.headers.get_content_type()
@@ -532,6 +543,11 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 self._dispatch()
             except PanelError as error:
                 self._json(error.status, {"error": error.code})
+            except ReminderActionError as error:
+                code = str(error)
+                status = (HTTPStatus.CONFLICT if code in {"reminderReviewExpired", "reminderAlreadySaved"}
+                          else HTTPStatus.BAD_REQUEST)
+                self._json(status, {"error": code})
             except TaskError:
                 self._json(HTTPStatus.NOT_FOUND, {"error": "taskMissing"})
             except MailError:

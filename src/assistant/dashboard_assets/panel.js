@@ -36,6 +36,15 @@ const strings = {
     chatPartial: "Respuesta parcial",
     chatAudioFinishing: "Terminando el audio de la respuesta…",
     chatDraftExists: "Ya tienes un borrador. Envíalo o vacía el campo para cargar el texto.",
+    reminderHeading: "Recordatorio local", reminderLabel: "Qué recordar", reminderWhen: "Fecha y hora local",
+    reminderReview: "Revisar", reminderSave: "Confirmar recordatorio", reminderEdit: "Editar",
+    reminderClarify: "Revisa el texto y elige una fecha y hora antes de continuar.",
+    reminderMeridiem: "Indica si es a. m. o p. m. en el selector de hora.",
+    reminderText: "Escribe el recordatorio en hasta 240 caracteres.",
+    reminderDate: "Elige una fecha y hora local válidas que correspondan a un solo instante.",
+    reminderPast: "Elige una hora futura.", reminderConfirmation: "Confirma el recordatorio para guardarlo.",
+    reminderReviewExpired: "La revisión venció o cambió. Revisa el recordatorio otra vez.",
+    reminderSaved: "Recordatorio guardado.", reminderAlreadySaved: "El recordatorio ya estaba guardado.",
     chatVoiceBusy: "Termina o cancela la grabación antes de enviar.",
     chatInvalid: "Escribe un mensaje de hasta 1500 caracteres.",
     chatContext: "El mensaje supera el contexto del modelo. Acórtalo e inténtalo de nuevo.",
@@ -134,6 +143,15 @@ const strings = {
     chatPartial: "Partial reply",
     chatAudioFinishing: "Finishing the reply audio…",
     chatDraftExists: "You already have a draft. Send it or clear the field to load the text.",
+    reminderHeading: "Local reminder", reminderLabel: "What to remember", reminderWhen: "Local date and time",
+    reminderReview: "Review", reminderSave: "Confirm reminder", reminderEdit: "Edit",
+    reminderClarify: "Review the text and choose a date and time to continue.",
+    reminderMeridiem: "Choose a.m. or p.m. in the time field.",
+    reminderText: "Enter a reminder of up to 240 characters.",
+    reminderDate: "Choose a valid local date and time that refers to one instant.",
+    reminderPast: "Choose a future time.", reminderConfirmation: "Confirm the reminder to save it.",
+    reminderReviewExpired: "The review expired or changed. Review the reminder again.",
+    reminderSaved: "Reminder saved.", reminderAlreadySaved: "The reminder was already saved.",
     chatVoiceBusy: "Finish or cancel the recording before sending.",
     chatInvalid: "Enter a message of up to 1,500 characters.",
     chatContext: "The message exceeds the model’s context. Shorten it and try again.",
@@ -203,6 +221,7 @@ const byId = (id) => document.getElementById(id);
 const textNodes = document.querySelectorAll("[data-text]");
 const tabs = [...document.querySelectorAll("[data-view]")];
 const dialog = byId("save-dialog");
+const reminderDialog = byId("reminder-dialog");
 const maxImageBytes = 5 * 1024 * 1024;
 const maxImageSide = 4096;
 const maxImagePixels = 12_000_000;
@@ -235,6 +254,7 @@ let language = readStorage("localStorage", "assistant-language") === "en" ? "en"
 const state = {
   view: "home", voiceStage: "idle", voiceError: null, transcript: null, capture: null,
   chatTurns: [], chatRun: null, chatStatus: null, chatPreview: "", chatAudio: null,
+  chatImported: false, reminder: null,
   speech: null, speechLanguage: null, speechStatus: null,
   imageBusy: false, imageReady: false, imageStatus: null, imageLanguage: null,
   imageCapture: null, imageSnapshot: null,
@@ -264,7 +284,7 @@ function displayDate(value) {
 }
 
 function renderNotices() {
-  for (const id of ["session-notice", "task-notice", "gmail-notice", "confirm-notice"]) {
+  for (const id of ["session-notice", "task-notice", "gmail-notice", "confirm-notice", "reminder-status"]) {
     const node = byId(id);
     const detail = state.notices[id];
     node.hidden = !detail;
@@ -466,6 +486,7 @@ function openChatDraft(text) {
   if (draft.value.trim()) state.chatStatus = { key: "chatDraftExists" };
   else {
     draft.value = text;
+    state.chatImported = true;
     state.chatStatus = null;
   }
   renderChatControls();
@@ -761,11 +782,131 @@ async function readChatReply(body, run) {
   }
 }
 
+function renderReminder() {
+  const reminder = state.reminder;
+  if (!reminder) return;
+  const { review, busy } = reminder;
+  const formatter = new Intl.DateTimeFormat(language === "es" ? "es-MX" : "en-US", {
+    year: "numeric", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "shortOffset",
+  });
+  const zone = formatter.resolvedOptions().timeZone;
+  byId("reminder-fields").hidden = Boolean(review);
+  byId("reminder-text").disabled = busy;
+  byId("reminder-when").disabled = busy;
+  byId("reminder-zone").textContent = zone;
+  byId("reminder-reviewed").hidden = !review;
+  byId("reminder-review").hidden = Boolean(review);
+  byId("reminder-edit").hidden = !review;
+  byId("reminder-save").hidden = !review;
+  for (const id of ["reminder-review", "reminder-save", "reminder-edit", "reminder-cancel"]) byId(id).disabled = busy;
+  if (review) {
+    byId("reminder-preview-text").textContent = review.text;
+    const time = byId("reminder-preview-time");
+    time.dateTime = review.due;
+    time.textContent = `${formatter.format(new Date(review.due))} · ${zone}`;
+  }
+}
+
+async function reviewReminder() {
+  const reminder = state.reminder;
+  if (!reminder || reminder.busy || reminder.review) return;
+  const text = byId("reminder-text").value.trim();
+  if (!text || text.length > 240) {
+    notice("reminder-status", "reminderText", true);
+    byId("reminder-text").focus();
+    return;
+  }
+  const due = resolveReminderTime(byId("reminder-when").value);
+  if (!due || due <= new Date()) {
+    notice("reminder-status", due ? "reminderPast" : "reminderDate", true);
+    byId("reminder-when").focus();
+    return;
+  }
+  reminder.busy = true;
+  notice("reminder-status", null);
+  renderReminder();
+  try {
+    reminder.review = await request("/api/chat/reminders/preview", { text, due: due.toISOString() });
+  } catch (error) {
+    notice("reminder-status", error.message, true);
+  } finally {
+    reminder.busy = false;
+    renderReminder();
+    byId(reminder.review ? "reminder-save" : "reminder-review").focus();
+  }
+}
+
+function closeReminder() {
+  state.reminder = null;
+  notice("reminder-status", null);
+  reminderDialog.close();
+  byId("chat-draft").focus();
+}
+
+function showReminderSaved(reminder, created) {
+  const draft = byId("chat-draft");
+  if (draft.value.trim() === reminder.prompt) draft.value = "";
+  state.chatStatus = { key: created ? "reminderSaved" : "reminderAlreadySaved" };
+  closeReminder();
+  renderChatControls();
+}
+
+async function finishReminder(action) {
+  const reminder = state.reminder;
+  if (!reminder || reminder.busy) return;
+  if (!reminder.review) {
+    if (action === "cancel") closeReminder();
+    return;
+  }
+  const { review } = reminder.review;
+  reminder.busy = true;
+  notice("reminder-status", null);
+  renderReminder();
+  try {
+    if (action === "confirm") {
+      const result = await request("/api/chat/reminders/confirm", { review, confirmed: true });
+      showReminderSaved(reminder, result.created);
+    } else {
+      await request("/api/chat/reminders/cancel", { review });
+      if (action === "cancel") closeReminder();
+      else reminder.review = null;
+    }
+  } catch (error) {
+    if (error.message === "reminderAlreadySaved") showReminderSaved(reminder, false);
+    else {
+      if (["reminderPast", "reminderReviewExpired"].includes(error.message)) reminder.review = null;
+      notice("reminder-status", error.message, true);
+    }
+  } finally {
+    reminder.busy = false;
+    if (state.reminder) {
+      renderReminder();
+      byId(reminder.review ? "reminder-save" : "reminder-text").focus();
+    }
+  }
+}
+
 async function sendChat(event) {
   event.preventDefault();
   if (byId("chat-send").disabled) return;
   const draft = byId("chat-draft");
   const prompt = draft.value.trim();
+  const reminder = state.chatImported ? null : parseReminderDraft(prompt);
+  if (reminder) {
+    if (state.reminder) return;
+    stopSpeech();
+    stopChatAudio();
+    state.reminder = { prompt, review: null, busy: false };
+    byId("reminder-text").value = reminder.text;
+    byId("reminder-when").value = reminder.when;
+    notice("reminder-status", reminder.issue, Boolean(reminder.issue));
+    renderReminder();
+    reminderDialog.showModal();
+    if (reminder.issue) byId("reminder-when").focus();
+    else await reviewReminder();
+    return;
+  }
   const turns = state.chatTurns.slice(-3).map(({ user, assistant }) => ({
     user, assistant: Array.from(assistant).slice(0, 4096).join(""),
   }));
@@ -789,6 +930,7 @@ async function sendChat(event) {
       state.chatTurns.push({ user: prompt, assistant: reply });
       state.chatPreview = "";
       draft.value = "";
+      state.chatImported = false;
       state.chatStatus = null;
       if (audio && state.chatAudio === audio) {
         audio.finished = true;
@@ -1248,6 +1390,7 @@ function renderLanguage() {
   renderConfirmation();
   renderImage();
   renderDiagnostics();
+  renderReminder();
 }
 
 byId("language").addEventListener("click", () => {
@@ -1304,12 +1447,24 @@ byId("image-chat").addEventListener("click", () => {
   openChatDraft(text.value.slice(text.selectionStart, text.selectionEnd).trim() || text.value);
 });
 byId("chat-draft").addEventListener("input", () => {
+  if (!byId("chat-draft").value.trim()) state.chatImported = false;
   state.chatPreview = "";
   state.chatStatus = null;
   renderChatPreview();
   renderChatControls();
 });
 byId("chat-form").addEventListener("submit", sendChat);
+byId("reminder-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  void reviewReminder();
+});
+byId("reminder-save").addEventListener("click", () => finishReminder("confirm"));
+byId("reminder-edit").addEventListener("click", () => finishReminder("edit"));
+byId("reminder-cancel").addEventListener("click", () => finishReminder("cancel"));
+reminderDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  void finishReminder("cancel");
+});
 byId("chat-stop").addEventListener("click", stopChat);
 byId("chat-reset").addEventListener("click", () => {
   if (state.chatRun) return;
@@ -1327,6 +1482,10 @@ byId("speech-language").addEventListener("change", (event) => {
 });
 byId("speech-stop").addEventListener("click", stopSpeech);
 window.addEventListener("pagehide", () => {
+  const pending = state.reminder;
+  if (pending?.review && !pending.busy) {
+    void request("/api/chat/reminders/cancel", { review: pending.review.review }, { keepalive: true }).catch(() => {});
+  }
   const run = state.chatRun;
   if (run) {
     void cancelChat(run);

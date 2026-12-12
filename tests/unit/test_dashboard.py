@@ -3,7 +3,8 @@ import io
 import json
 import tempfile
 import unittest
-from datetime import UTC, datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from src.assistant.dashboard import _MAX_CHAT_BYTES, Dashboard, _DashboardReques
 from src.assistant.gmail import GMAIL_READ_SCOPE, InboxEntry
 from src.assistant.image_ocr import MAX_IMAGE_BYTES, ImageOcrError
 from src.assistant.llama import ConsoleInferenceTimeout
+from src.assistant.reminders import ReminderStore, utc_timestamp
 from src.assistant.speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
 from src.assistant.speech import LocalSpeech, SpeechError, _pcm_wav
 from src.assistant.tasks import TaskStore
@@ -71,6 +73,106 @@ class DashboardTests(unittest.TestCase):
 
     def post(self, path, data):
         return self.request(path, method="POST", data=data)[:2]
+
+    def test_reminder_preview_requires_local_authorization_and_never_writes(self):
+        base = "/api/chat/reminders/"
+        future = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
+        payloads = {"preview": {"text": "Local test", "due": future},
+                    "confirm": {"review": "0" * 32, "confirmed": True}, "cancel": {"review": "0" * 32}}
+        for endpoint, payload in payloads.items():
+            self.assertEqual(self.request(base + endpoint, method="POST", data=payload, authenticated=False)[0], 401)
+            self.assertEqual(self.request(base + endpoint, method="POST", data=payload,
+                                          headers={"Origin": "https://example.invalid"})[0], 403)
+        for payload, error in (
+            ({"text": "  ", "due": future}, "reminderText"),
+            ({"text": "Local test", "due": "2099-04-12T09:30"}, "reminderDate"),
+            ({"text": "Local test", "due": "2000-04-12T09:30Z"}, "reminderPast"),
+            (payloads["preview"] | {"confirmed": True}, "invalidRequest"),
+        ):
+            self.assertEqual(self.post(base + "preview", payload), (400, {"error": error}))
+        _, old = self.post(base + "preview", payloads["preview"])
+        _, current = self.post(base + "preview", payloads["preview"] | {"text": "Updated local test"})
+        self.assertEqual(self.post(base + "cancel", {"review": old["review"]}), (200, {"cancelled": False}))
+        self.assertEqual(self.post(base + "confirm", {"review": old["review"], "confirmed": True}),
+                         (409, {"error": "reminderReviewExpired"}))
+        self.assertEqual(self.post(base + "confirm", {"review": current["review"], "confirmed": 1}),
+                         (400, {"error": "reminderConfirmation"}))
+        self.assertEqual(self.post(base + "confirm", {"review": current["review"], "confirmed": True, "due": future}),
+                         (400, {"error": "invalidRequest"}))
+        self.assertEqual(self.post(base + "cancel", {"review": current["review"]}), (200, {"cancelled": True}))
+        self.assertEqual(self.post(base + "confirm", {"review": current["review"], "confirmed": True}),
+                         (409, {"error": "reminderReviewExpired"}))
+        self.assertFalse(self.database.exists())
+
+    def test_reminder_deadline_and_review_expiry_are_rechecked_at_confirmation(self):
+        base = "/api/chat/reminders/"
+        now = datetime.now(UTC)
+        due = (now + timedelta(minutes=1)).isoformat()
+        with patch("src.assistant.reminder_actions.monotonic", return_value=50):
+            _, review = self.post(base + "preview", {"text": "Local test", "due": due})
+        with patch("src.assistant.reminder_actions.monotonic", return_value=350):
+            self.assertEqual(self.post(base + "confirm", {"review": review["review"], "confirmed": True}),
+                             (409, {"error": "reminderReviewExpired"}))
+        _, review = self.post(base + "preview", {"text": "Local test", "due": due})
+        with patch("src.assistant.reminder_actions.datetime", wraps=datetime) as clock:
+            clock.now.return_value = now + timedelta(minutes=1)
+            self.assertEqual(self.post(base + "confirm", {"review": review["review"], "confirmed": True}),
+                             (400, {"error": "reminderPast"}))
+        self.assertFalse(self.database.exists())
+
+    def test_reminder_confirmation_is_idempotent_and_persists_a_sanitized_receipt(self):
+        base = "/api/chat/reminders/"
+        due = datetime.now(UTC) + timedelta(minutes=2)
+        with ReminderStore.open(self.database, writable=True) as store:
+            earlier = store.add("Existing reminder", due + timedelta(hours=1))
+        status, review = self.post(base + "preview", {"text": "  Test   from Chat  ", "due": due.isoformat()})
+        self.assertEqual((status, review["text"], review["due"]), (200, "Test from Chat", utc_timestamp(due)))
+        confirmation = {"review": review["review"], "confirmed": True}
+
+        def confirm(_):
+            return self.post(base + "confirm", confirmation)
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            responses = list(executor.map(confirm, range(4)))
+        self.assertTrue(all(status == 200 for status, _ in responses))
+        self.assertEqual(sum(result["created"] for _, result in responses), 1)
+        saved = responses[0][1]["reminder"]
+        self.assertTrue(all(result["reminder"] == saved for _, result in responses))
+        self.assertEqual((saved["text"], saved["due_at"]), ("Test from Chat", utc_timestamp(due)))
+        self.assertEqual(self.post(base + "cancel", {"review": review["review"]}),
+                         (409, {"error": "reminderAlreadySaved"}))
+
+        with ReminderStore.open(self.database, writable=True) as store:
+            self.assertEqual({item.id for item in store.list_reminders()}, {saved["id"], earlier.id})
+            receipt = store.connection.execute("SELECT * FROM chat_reminder_receipts").fetchall()
+            self.assertEqual(len(receipt), 1)
+            self.assertEqual(receipt[0][1:5], (saved["id"], "dashboard-owner", "reminder.create", "allowed"))
+            for private in (review["review"], self.server.session_key, saved["text"]):
+                self.assertNotIn(private, str(receipt))
+            self.assertEqual(store.notify_due(due - timedelta(microseconds=1)), [])
+            self.assertEqual([item.reminder_id for item in store.notify_due(due)], [saved["id"]])
+            self.assertEqual(store.notify_due(due), [])
+        self.server.session_key = "another-dashboard-session"
+        self.assertEqual(self.post(base + "confirm", confirmation), (409, {"error": "reminderReviewExpired"}))
+
+    def test_reminder_receipt_failure_rolls_back_and_confirmation_can_retry(self):
+        base = "/api/chat/reminders/"
+        due = (datetime.now(UTC) + timedelta(minutes=2)).isoformat()
+        _, first = self.post(base + "preview", {"text": "First test", "due": due})
+        self.assertEqual(self.post(base + "confirm", {"review": first["review"], "confirmed": True})[0], 200)
+        with ReminderStore.open(self.database, writable=True) as store, store.connection:
+            store.connection.execute("""
+                CREATE TRIGGER block_test_receipt BEFORE INSERT ON chat_reminder_receipts
+                BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END
+            """)
+        _, review = self.post(base + "preview", {"text": "Retry test", "due": due})
+        confirmation = {"review": review["review"], "confirmed": True}
+        self.assertEqual(self.post(base + "confirm", confirmation), (500, {"error": "localError"}))
+        with ReminderStore.open(self.database, writable=True) as store, store.connection:
+            self.assertEqual([item.text for item in store.list_reminders()], ["First test"])
+            store.connection.execute("DROP TRIGGER block_test_receipt")
+        code, result = self.post(base + "confirm", confirmation)
+        self.assertEqual((code, result["created"], result["reminder"]["text"]), (200, True, "Retry test"))
 
     def test_diagnostics_status_reads_only_prerequisites_and_requires_a_local_session(self):
         path = "/api/diagnostics"

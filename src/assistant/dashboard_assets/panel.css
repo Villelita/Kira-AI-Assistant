@@ -203,6 +203,9 @@ dialog strong { display: block; margin-top: 13px; overflow-wrap: anywhere; }
 dialog .muted { margin-top: 5px; }
 .dialog-actions { justify-content: flex-end; margin-top: 17px; }
 dialog .notice { margin: 9px 0 0; }
+.reminder-fields { display: grid; gap: 6px; min-width: 0; }
+#reminder-preview-time { display: block; margin-top: 5px; color: var(--muted); }
+.reminder-status.error { color: var(--warning); }
 
 @container (max-width: 515px) {
   .columns { grid-template-columns: minmax(0, 1fr); }

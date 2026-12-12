@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -7,6 +7,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
+
+const execute = promisify(execFile);
 
 const dashboardFixture = `
 from datetime import UTC, datetime
@@ -126,7 +129,7 @@ async function until(check, description, timeout = 8000) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-test("local dashboard voice, chat, image OCR, capture, diagnostics, Tasks and Gmail", { timeout: 235000 }, async (context) => {
+test("local dashboard voice, chat, supervised reminders, OCR, diagnostics, Tasks and Gmail", { timeout: 235000 }, async (context) => {
   const browser = process.env.DASHBOARD_BROWSER || [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -141,6 +144,7 @@ test("local dashboard voice, chat, image OCR, capture, diagnostics, Tasks and Gm
   const captureTitle = `Kira synthetic notice ${process.pid}`;
   const directory = await mkdtemp(join(tmpdir(), "assistant-dashboard-test-"));
   const profile = join(directory, "profile");
+  const database = join(directory, "tasks.sqlite3");
 
   let server;
   let chromium;
@@ -162,7 +166,7 @@ test("local dashboard voice, chat, image OCR, capture, diagnostics, Tasks and Gm
   await writeFile(config, "{}");
   server = spawn(resolve(".venv/Scripts/python.exe"), [
     "-B", "-X", "utf8", "-c", dashboardFixture, "--no-browser", "--port", "0",
-    "--reminder-db", join(directory, "tasks.sqlite3"), "--client-config", config,
+    "--reminder-db", database, "--client-config", config,
   ], { stdio: ["ignore", "pipe", "inherit"] });
   let serverOutput = "";
   server.stdout.setEncoding("utf8").on("data", (chunk) => { serverOutput += chunk; });
@@ -742,6 +746,138 @@ test("local dashboard voice, chat, image OCR, capture, diagnostics, Tasks and Gm
   assert.equal(await content("diagnostics-check"), "Check local engines");
   assert.match(await content("diagnostics-results"), /Test passed/);
   await click("language");
+
+  await send("Emulation.setTimezoneOverride", { timezoneId: "America/Mexico_City" });
+  const dateExamples = await evaluate(`(() => {
+    const now = new Date('2026-12-11T18:00:00.200Z');
+    const cases = [
+      'Recuérdame mañana a las 9 revisar',
+      'Recuérdame mañana a las 9 a. m. revisar',
+      'Recuerdame pasado mañana a la 1:30 p. m. revisar',
+      'Recuérdame el 2026-12-14 a las 00:00 revisar',
+      'Recuérdame en 3 minutos revisar',
+      'Recuérdame hoy a las 08:00 revisar',
+      'Recuérdame el 2026-02-30 a las 09:00 revisar',
+      'Recuérdame mañana a las 09:00 revisar y a las 10:00 avisar',
+      'La nota dice: recuérdame mañana a las 09:00 revisar',
+    ];
+    return cases.map((prompt) => parseReminderDraft(prompt, now));
+  })()`);
+  assert.deepEqual(dateExamples.map((item) => item?.issue ?? null), [
+    "reminderMeridiem", null, null, null, null, "reminderPast", "reminderDate", "reminderClarify", null,
+  ]);
+  assert.deepEqual(dateExamples.slice(1, 5).map((item) => item.when), [
+    "2026-12-12T09:00:00", "2026-12-13T13:30:00", "2026-12-14T00:00:00", "2026-12-11T12:03:01",
+  ]);
+  assert.equal(dateExamples[8], null);
+  await send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" });
+  assert.deepEqual(await evaluate(`[
+    resolveReminderTime('2026-03-08T02:30'),
+    resolveReminderTime('2026-11-01T01:30'),
+    resolveReminderTime('2026-11-01T03:30').toISOString(),
+  ]`), [null, null, "2026-11-01T08:30:00.000Z"]);
+  await send("Emulation.setTimezoneOverride", { timezoneId: "America/Mexico_City" });
+
+  const reminderRequestCount = () => requests.filter((path) => path.startsWith("/api/chat/reminders/")).length;
+  await click("tab-chat");
+  await draft("");
+  await click("tab-image");
+  await readImage(png, /confirmación de reunión/i);
+  await evaluate(`(() => {
+    const field = document.getElementById('image-text');
+    field.value = 'Recuérdame mañana a las 09:00 texto de OCR';
+    field.dispatchEvent(new Event('input'));
+  })()`);
+  await click("image-chat");
+  assert.equal(await evaluate("state.chatImported"), true);
+  const priorStreamRequests = requests.filter((path) => path === "/api/chat/stream").length;
+  await click("chat-send");
+  await until(() => evaluate("!state.chatRun && !document.querySelector('#chat-draft').value"), "imported OCR text handled as chat");
+  assert.equal(await evaluate("document.querySelector('#reminder-dialog').open"), false);
+  assert.equal(reminderRequestCount(), 0);
+  assert.equal(requests.filter((path) => path === "/api/chat/stream").length, priorStreamRequests + 1);
+
+  const ambiguous = "Recuérdame mañana a las 9 revisar el informe";
+  await draft(ambiguous);
+  await click("chat-send");
+  assert.equal(await evaluate("document.querySelector('#reminder-dialog').open"), true);
+  assert.match(await content("reminder-status"), /a\. m\. o p\. m\./);
+  assert.equal(await evaluate("document.querySelector('#reminder-when').value"), "");
+  assert.equal(reminderRequestCount(), 0);
+  await evaluate(`document.querySelector('#reminder-when').value =
+    parseReminderDraft('Recuérdame mañana a las 09:00 revisar el informe').when`);
+  await click("reminder-review");
+  await until(() => evaluate("!document.querySelector('#reminder-save').hidden"), "reviewed clarified reminder");
+  assert.equal(await content("reminder-preview-text"), "revisar el informe");
+  assert.match(await content("reminder-preview-time"), /GMT-6.*America\/Mexico_City/);
+  assert.equal(requests.filter((path) => path.endsWith("/reminders/confirm")).length, 0);
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: false });
+  assert.ok(await evaluate("document.querySelector('#reminder-dialog').getBoundingClientRect().right <= innerWidth"));
+  await send("Emulation.clearDeviceMetricsOverride");
+  await click("reminder-edit");
+  await until(() => evaluate("!document.querySelector('#reminder-review').hidden"), "editable after revoking the review");
+  await evaluate("document.querySelector('#reminder-text').value = 'revisar el informe corregido'");
+  await click("reminder-review");
+  await until(async () => await content("reminder-preview-text") === "revisar el informe corregido", "reviewed edited reminder");
+  await click("reminder-cancel");
+  await until(() => evaluate("!document.querySelector('#reminder-dialog').open"), "canceled reviewed reminder");
+  assert.equal(await evaluate("document.querySelector('#chat-draft').value"), ambiguous);
+  assert.equal(requests.filter((path) => path.endsWith("/reminders/confirm")).length, 0);
+
+  await click("language");
+  await draft("Recuérdame mañana a las 09:00 prueba del diálogo");
+  await click("chat-send");
+  await until(() => evaluate("!document.querySelector('#reminder-save').hidden"), "English review dialog");
+  assert.equal(await content("reminder-heading"), "Local reminder");
+  assert.equal(await content("reminder-save"), "Confirm reminder");
+  await click("reminder-cancel");
+  await until(() => evaluate("!document.querySelector('#reminder-dialog').open"), "canceled English review");
+  await click("language");
+
+  const reminderText = "revisar el aviso de prueba";
+  await draft(`Recuérdame en 8 segundos ${reminderText}`);
+  const previewStart = performance.now();
+  await click("chat-send");
+  await until(() => evaluate("!document.querySelector('#reminder-save').hidden"), "scheduled reminder review");
+  const previewMilliseconds = Math.round(performance.now() - previewStart);
+  assert.equal(await content("reminder-preview-text"), reminderText);
+  await evaluate(`(() => {
+    const button = document.querySelector('#reminder-save');
+    button.click();
+    button.click();
+  })()`);
+  await until(async () => await content("chat-status") === "Recordatorio guardado.", "confirmed reminder from Chat");
+  assert.equal(requests.filter((path) => path.endsWith("/reminders/confirm")).length, 1);
+  assert.equal(await evaluate("document.querySelector('#chat-draft').value"), "");
+  const watcherCheck = `
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+from scripts.evaluate_reminders import READY, matching_lines, milliseconds, run, wait_for_line, watcher
+from src.assistant.reminders import ReminderStore
+database = Path(sys.argv[1])
+with ReminderStore.open(database) as store:
+    [reminder] = store.list_reminders()
+assert reminder.text == sys.argv[2]
+due = datetime.fromisoformat(reminder.due_at)
+prefix = f"Reminder due: {reminder.id} | {reminder.text}"
+with watcher(database, "initial-chat") as initial:
+    assert wait_for_line(READY, initial) < due
+with watcher(database, "restarted-chat") as restarted:
+    assert wait_for_line(READY, restarted) < due
+    seen = wait_for_line(prefix, restarted)
+assert seen >= due
+assert len(matching_lines(prefix, initial, restarted)) == 1
+assert [line.split(" | ")[0] for line in run(database, "inbox").splitlines()] == [reminder.id]
+print(json.dumps({"delivery_ms_after_deadline": milliseconds(seen, due)}))
+`;
+  const { stdout } = await execute(resolve(".venv/Scripts/python.exe"), [
+    "-B", "-X", "utf8", "-c", watcherCheck, database, reminderText,
+  ], { timeout: 20000, windowsHide: true });
+  const measured = JSON.parse(stdout);
+  context.diagnostic(`Reminder preview: ${previewMilliseconds} ms. One delivery after watcher restart: ${measured.delivery_ms_after_deadline} ms after the deadline.`);
+  await send("Emulation.setTimezoneOverride", { timezoneId: "" });
 
   for (const width of [1440, 390, 320]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
