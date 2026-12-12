@@ -11,6 +11,14 @@ Production and research share this roadmap. Each milestone is independently test
 | 4. Voice and multimodality | Streaming voice, interruption, API, user interface, approved computer interactions, and initial vision | Train a small autoregressive Transformer from scratch and track optimization experiments | Report transcription error, measured stage latency, interruption behavior, Transformer evaluation loss or perplexity, and resource use. |
 | 5. Telephony and operations | A dedicated number, authorized calls and follow-up, predictive analytics, a Power BI dashboard, and a 24/7 deployment assessment | Reproduce model benchmarks and evaluate how hyperparameters affect resource use and quality | Test disclosure and consent transitions before live calls. Demonstrate recovery from outage or interruption and verify that monitoring uses approved data. |
 
+## Completion order
+
+The owner directed the project to finish Phase 4, return to the remaining Phase 3 work, and then begin Phase 5. This is the order for the remaining work. Existing milestones retain their individual acceptance evidence. [Decision log](DECISIONS.md)
+
+1. **Phase 4.** Complete a supervised action from Chat, show partial transcription during microphone capture and measure its latency and accuracy, and evaluate scene understanding on explicitly selected images on the current hardware. Finish the real Windows window capture check by comparing the visible OCR output with the synthetic Notepad reference. The owner reported seeing the preview, and the text comparison remains pending.
+2. **Phase 3.** Finish calendar and appointment workflows, permission-scoped web and MCP tools, and explicitly authorized Gmail sending. The local reminder, task, commitment extraction, and Gmail read and draft milestones already have their own evidence.
+3. **Phase 5.** Begin telephony and consent workflows, predictive analytics and Power BI monitoring, and the 24/7 deployment assessment after the Phase 3 work is accepted.
+
 ## First research milestone
 
 **Complete.** The three default CPU runs each fit all four XOR inputs with the nonlinear network. Five automated tests passed, including checks of every parameter gradient in both models. The [experiment report](../research/experiments/XOR.md) records the configuration, measured losses and times, and limits of the comparison.
@@ -203,6 +211,14 @@ The [local speech evaluation](VOICE_EVALUATION.md) reports word error rate, late
 ## Phase 4 local engine diagnostics milestone
 
 **Implemented with owner approval.** Overview checks prerequisites and runs optional synthetic probes for Chat, transcription, speech synthesis, and OCR. The [evaluation](ENGINE_DIAGNOSTICS_EVALUATION.md) records healthy runs, individual latencies, missing prerequisites, and timeout and contention behavior.
+
+## Proposed Phase 4 supervised reminders from Chat
+
+A direct Spanish request in Chat produces a preview of one local reminder. The preview shows the text and resolved date, time, and time zone. Ambiguous or elapsed deadlines require clarification or correction. Confirmation is a separate action tied to the authenticated dashboard session and the reviewed values. A change to those values requires a fresh preview.
+
+Start with explicit phrases and a bounded date and time parser. This gives predictable behavior for supported requests. Model-assisted parsing could cover more phrasings and would require a separate accuracy evaluation. Use the existing reminder store and watcher. Save the reminder, confirmation receipt, and sanitized audit outcome in one transaction so repeated confirmations return the same reminder.
+
+Use synthetic requests to verify review, edit, cancellation, expired and mismatched confirmations, repeat submissions, and due delivery after a restart. Include instruction-like text from OCR or email and verify that it cannot authorize a write. Report which date expressions the parser handles and measure preview latency.
 
 ## Later investment gates
 
