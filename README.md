@@ -26,6 +26,8 @@ In **Chat**, type a Spanish request such as `Recuérdame mañana a las 09:00 rev
 
 Select **Record voice** (**Grabar voz**), allow microphone access in Edge or Chrome, and speak for up to 20 seconds. Select **Stop and transcribe** to see the text, or **Cancel** to discard the recording. The panel uses the interface language selected when you start recording. Select **Review before sending** to copy the text into **Chat**, edit it, and select **Send** to see the local reply as it is generated. You can type messages directly in **Chat** and ask follow-up questions. Select **Stop** (**Detener**) during generation to keep the draft available to edit or resend. A partial reply is a preview, and only completed turns enter the conversation context. Reloading or closing the page clears the conversation. [Chat streaming evaluation](docs/CHAT_STREAMING_EVALUATION.md)
 
+Enable **Live transcription** (**Transcripción en vivo**) before recording to see provisional text while you speak. **Stop and transcribe** processes the complete recording. **Cancel** stops live transcription and clears the provisional text. [Live transcription evaluation](docs/VOICE_EVALUATION.md#live-transcription)
+
 On a fresh checkout, prepare the portable speech and chat engines and their models once. The setup scripts verify the downloads with SHA-256 and keep the files under `.local`.
 
 ```powershell

@@ -106,3 +106,7 @@ Sequential CPU probes on the Intel Core i5-12500H took 9.63 seconds from Run tes
 ## Phase 4 supervised Chat reminders
 
 Edge 159.0.4402.55 resolves local times with the browser's time-zone data, and CPython 3.12.16 with SQLite 3.53.1 stores the confirmed UTC instant. Two synthetic runs on the Intel Core i5-12500H displayed the preview in 54 ms and 56 ms. The restarted terminal watcher displayed one notice per run, at 629.1 ms and 959.2 ms after the respective deadlines. [Chat reminder evaluation](CHAT_REMINDER_EVALUATION.md)
+
+## Phase 4 live transcription
+
+On the Intel Core i5-12500H, Edge 159.0.4402.55 displayed the first Whisper partial after 3.96 seconds and the final transcript after 1.95 seconds from Stop on the simulated Spanish input. The runtime used six CPU threads and a fresh process for each decode. A separate native cancellation probe released the inference slot after 2.8 ms. Peak working set remains unmeasured. [Live transcription evaluation](VOICE_EVALUATION.md#live-transcription)

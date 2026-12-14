@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -338,6 +339,103 @@ class DashboardTests(unittest.TestCase):
             response = self.request(path, method="POST", data=b"fixture", headers=headers)
             self.assertEqual(response[:2], (503, {"error": "voiceUnavailable"}))
             self.assertFalse(self.server.panel._inference_lock.locked())
+
+    def test_live_voice_requires_an_active_local_recording_and_valid_request(self):
+        base = "/api/voice/live/"
+        token = "1" * 32
+        headers = {"Content-Type": "audio/wav", "X-Assistant-Voice-Run": token}
+        with patch.object(self.server.panel.voice, "transcribe") as transcribe:
+            for path, payload, request_headers in (
+                ("start", {"language": "es"}, {}),
+                ("partial", b"wave", headers),
+                ("finish", b"wave", headers),
+                ("cancel", {"id": token}, {}),
+            ):
+                self.assertEqual(self.request(base + path, method="POST", data=payload, authenticated=False,
+                                              headers=request_headers)[0], 401)
+                self.assertEqual(self.request(base + path, method="POST", data=payload,
+                                              headers=request_headers | {"Origin": "https://example.invalid"})[0], 403)
+            self.assertEqual(self.post(base + "start", {"language": ["es"]})[0], 422)
+            self.assertEqual(self.post(base + "start", {"language": "es", "device": "external"})[0], 422)
+            self.assertEqual(self.request(base + "partial", method="POST", data=b"wave",
+                                          headers={"Content-Type": "audio/wav"})[0], 400)
+            self.assertEqual(self.request(base + "partial", method="POST", data=b"wave", headers=headers)[:2],
+                             (409, {"error": "voiceLiveClosed"}))
+            with patch("src.assistant.live_voice.monotonic", return_value=10):
+                self.assertEqual(self.post(base + "start", {"language": "es"})[0], 200)
+                self.assertEqual(self.post(base + "start", {"language": "en"}), (409, {"error": "voiceBusy"}))
+            with patch("src.assistant.live_voice.monotonic", return_value=60):
+                status, run = self.post(base + "start", {"language": "en"})
+                self.assertEqual(status, 200)
+                live_headers = headers | {"X-Assistant-Voice-Run": run["id"]}
+                self.assertEqual(self.request(base + "partial", method="POST", data=b"wave",
+                                              headers=live_headers | {"Content-Type": "application/json"})[0], 400)
+                self.assertEqual(self.request(base + "finish", method="POST", data=b"wave",
+                                              headers=live_headers | {"Content-Length": MAX_AUDIO_BYTES + 1})[0], 400)
+                self.assertEqual(self.post(base + "cancel", {"id": run["id"]}), (200, {"cancelled": True}))
+                self.assertEqual(self.request(base + "partial", method="POST", data=b"wave", headers=live_headers)[:2],
+                                 (409, {"error": "voiceLiveClosed"}))
+            transcribe.assert_not_called()
+        self.assertFalse(self.database.exists())
+
+    def test_live_voice_finishes_after_interrupting_the_partial_and_releasing_inference(self):
+        base = "/api/voice/live/"
+        _, run = self.post(base + "start", {"language": "es"})
+        headers = {"Content-Type": "audio/wav", "X-Assistant-Voice-Run": run["id"]}
+        entered = Event()
+        stopped = Event()
+
+        def transcribe(recording, language, *, timeout, cancel):
+            self.assertEqual(language, "es")
+            if recording == b"prefix":
+                self.assertEqual(timeout, 8)
+                entered.set()
+                if cancel.wait(2):
+                    stopped.set()
+                    raise VoiceError("voiceCancelled")
+                self.fail("The partial worker was not interrupted.")
+            self.assertEqual(recording, b"complete audio")
+            self.assertTrue(stopped.is_set())
+            self.assertFalse(cancel.is_set())
+            return "Texto final."
+
+        with patch.object(self.server.panel.voice, "transcribe", side_effect=transcribe) as worker:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                pending = executor.submit(self.request, base + "partial", method="POST", data=b"prefix", headers=headers)
+                self.assertTrue(entered.wait(2))
+                self.assertEqual(self.request(base + "partial", method="POST", data=b"newer", headers=headers)[:2],
+                                 (409, {"error": "voiceBusy"}))
+                self.assertEqual(self.post(base + "cancel", {"id": "2" * 32}), (200, {"cancelled": False}))
+                self.assertEqual(self.request(base + "finish", method="POST", data=b"complete audio", headers=headers)[:2],
+                                 (200, {"text": "Texto final."}))
+                self.assertEqual(pending.result(timeout=2)[:2], (409, {"error": "voiceCancelled"}))
+            self.assertEqual(len(worker.call_args_list), 2)
+            self.assertFalse(self.server.panel._inference_lock.locked())
+            self.assertEqual(self.request(base + "partial", method="POST", data=b"later", headers=headers)[:2],
+                             (409, {"error": "voiceLiveClosed"}))
+
+    def test_live_voice_cancels_either_worker_and_allows_another_recording(self):
+        base = "/api/voice/live/"
+        for phase in ("partial", "finish"):
+            with self.subTest(phase=phase):
+                started = Event()
+                _, run = self.post(base + "start", {"language": "en"})
+                headers = {"Content-Type": "audio/wav", "X-Assistant-Voice-Run": run["id"]}
+
+                def transcribe(_recording, language, *, cancel, timeout):
+                    self.assertEqual(language, "en")
+                    self.assertEqual(timeout, 8 if phase == "partial" else 45)
+                    started.set()
+                    self.assertTrue(cancel.wait(2))
+                    raise VoiceError("voiceCancelled")
+
+                with patch.object(self.server.panel.voice, "transcribe", side_effect=transcribe):
+                    with ThreadPoolExecutor(max_workers=1) as executor:
+                        pending = executor.submit(self.request, base + phase, method="POST", data=b"wave", headers=headers)
+                        self.assertTrue(started.wait(2))
+                        self.assertEqual(self.post(base + "cancel", {"id": run["id"]}), (200, {"cancelled": True}))
+                        self.assertEqual(pending.result(timeout=2)[:2], (409, {"error": "voiceCancelled"}))
+                self.assertFalse(self.server.panel._inference_lock.locked())
 
     def test_chat_requires_a_session_and_only_accepts_bounded_complete_turns(self):
         with patch("src.assistant.dashboard.LocalLlamaCompletion") as model:

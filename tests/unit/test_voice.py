@@ -4,8 +4,10 @@ import unittest
 import wave
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest.mock import patch
 
+from src.assistant.chat import GenerationCancelled
 from src.assistant.voice import MAX_AUDIO_BYTES, SAMPLE_RATE, LocalWhisper, VoiceError, _audio_frames
 
 
@@ -72,3 +74,23 @@ class VoiceTests(unittest.TestCase):
         with patch("src.assistant.voice.subprocess.run", return_value=subprocess.CompletedProcess([], 1)):
             with self.assertRaisesRegex(VoiceError, "voiceFailed"):
                 self.voice.transcribe(wav(), "en")
+
+    def test_live_cancellation_cleans_temporary_audio(self):
+        self.voice.engine.touch()
+        self.voice.model.touch()
+        signal = Event()
+        created = []
+
+        def cancel_worker(command, _cwd, _environment, _flags, timeout, cancel, _input, _consumer):
+            audio = Path(command[command.index("-f") + 1])
+            self.assertEqual(audio.read_bytes(), wav())
+            self.assertEqual(timeout, 8)
+            self.assertIs(cancel, signal)
+            created.append(audio.parent)
+            cancel.set()
+            raise GenerationCancelled
+
+        with patch("src.assistant.voice._run_cancellable_console", side_effect=cancel_worker):
+            with self.assertRaisesRegex(VoiceError, "voiceCancelled"):
+                self.voice.transcribe(wav(), "es", timeout=8, cancel=signal)
+        self.assertFalse(created[0].exists())

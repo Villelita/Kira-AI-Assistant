@@ -14,6 +14,9 @@ const strings = {
     diagnosticsPassed: "Prueba superada", diagnosticsFailed: "La prueba falló", diagnosticsTimeout: "Tiempo agotado",
     voiceTitle: "Transcripción por voz", voiceLabel: "Voz local", voiceIdle: "En espera",
     voicePrompt: "Graba una frase para verla en texto.", voiceStart: "Grabar voz", voiceListening: "Grabando",
+    voiceLive: "Transcripción en vivo", voicePartial: "Texto parcial",
+    voiceLiveClosed: "La sesión de voz en vivo terminó. Graba otra vez para continuar.",
+    voiceCancelled: "Se canceló la transcripción.",
     voicePreparing: "Preparando micrófono", voicePermission: "Si el navegador te lo pide, permite el acceso al micrófono.",
     voiceLimit: "Pulsa detener al terminar. Límite de {number} segundos.", voiceFinish: "Detener y transcribir",
     voiceProcessing: "Transcribiendo", voiceProcessingHelp: "Procesando la grabación en este equipo.",
@@ -121,6 +124,9 @@ const strings = {
     diagnosticsPassed: "Test passed", diagnosticsFailed: "Test failed", diagnosticsTimeout: "Timed out",
     voiceTitle: "Speech transcription", voiceLabel: "Local voice", voiceIdle: "Standing by",
     voicePrompt: "Record a phrase to see it as text.", voiceStart: "Record voice", voiceListening: "Recording",
+    voiceLive: "Live transcription", voicePartial: "Partial text",
+    voiceLiveClosed: "The live voice session ended. Record again to continue.",
+    voiceCancelled: "Transcription canceled.",
     voicePreparing: "Preparing your microphone", voicePermission: "Allow microphone access if your browser asks.",
     voiceLimit: "Press stop when you finish. Limit of {number} seconds.", voiceFinish: "Stop and transcribe",
     voiceProcessing: "Transcribing", voiceProcessingHelp: "Processing the recording on this computer.",
@@ -225,6 +231,7 @@ const reminderDialog = byId("reminder-dialog");
 const maxImageBytes = 5 * 1024 * 1024;
 const maxImageSide = 4096;
 const maxImagePixels = 12_000_000;
+const voicePartialSeconds = 2.5;
 const voiceStages = {
   idle: { status: "voiceIdle", caption: "voicePrompt", action: "voiceStart" },
   requesting: { status: "voicePreparing", caption: "voicePermission", action: "voiceStart" },
@@ -298,7 +305,9 @@ function notice(id, key, error = false) {
   renderNotices();
 }
 
-async function request(path, body, { speechLanguage, imageLanguage, imageMime, signal, audio = false, stream = false, keepalive = false } = {}) {
+async function request(path, body, {
+  speechLanguage, voiceRun, imageLanguage, imageMime, signal, audio = false, stream = false, keepalive = false,
+} = {}) {
   if (!sessionKey) {
     notice("session-notice", "session", true);
     throw new Error("session");
@@ -306,10 +315,12 @@ async function request(path, body, { speechLanguage, imageLanguage, imageMime, s
   const options = { headers: { "X-Assistant-Session": sessionKey }, cache: "no-store", signal, keepalive };
   if (body !== undefined) {
     options.method = "POST";
-    options.headers["Content-Type"] = imageMime || (speechLanguage ? "audio/wav" : "application/json");
+    const wav = speechLanguage || voiceRun;
+    options.headers["Content-Type"] = imageMime || (wav ? "audio/wav" : "application/json");
     if (speechLanguage) options.headers["X-Assistant-Speech-Language"] = speechLanguage;
+    if (voiceRun) options.headers["X-Assistant-Voice-Run"] = voiceRun;
     if (imageLanguage) options.headers["X-Assistant-Image-Language"] = imageLanguage;
-    options.body = speechLanguage || imageMime ? body : JSON.stringify(body);
+    options.body = wav || imageMime ? body : JSON.stringify(body);
   }
   let response;
   try { response = await fetch(path, options); } catch { throw new Error("network"); }
@@ -350,13 +361,24 @@ function setView(view, focusTab = false) {
 function renderVoice() {
   const stage = voiceStages[state.voiceStage];
   const caption = byId("voice-caption");
+  const status = byId("voice-status");
+  const title = translate(stage.status);
+  const message = state.transcript?.text ?? translate(state.voiceError || stage.caption, state.capture?.maxSeconds);
   byId("voice-console").dataset.stage = state.voiceStage;
-  byId("voice-status").textContent = translate(stage.status);
-  caption.textContent = state.transcript?.text ?? translate(state.voiceError || stage.caption, state.capture?.maxSeconds);
+  if (status.textContent !== title) status.textContent = title;
+  if (caption.textContent !== message) caption.textContent = message;
   if (state.transcript) caption.lang = state.transcript.language;
   else caption.removeAttribute("lang");
+  const partial = state.voiceStage === "listening" ? state.capture?.partialText || "" : "";
+  const partialText = byId("voice-partial-text");
+  byId("voice-partial").hidden = !partial;
+  if (partialText.textContent !== partial) partialText.textContent = partial;
+  if (partial) partialText.lang = state.capture.language;
+  else partialText.removeAttribute("lang");
+  byId("voice-live").disabled = voiceActive();
   byId("voice-action").disabled = Boolean(state.chatRun) || ["requesting", "transcribing"].includes(state.voiceStage);
-  byId("voice-cancel").hidden = !["requesting", "listening"].includes(state.voiceStage);
+  byId("voice-cancel").hidden = !["requesting", "listening"].includes(state.voiceStage)
+    && !(state.voiceStage === "transcribing" && state.capture?.liveId);
   byId("voice-review").hidden = !state.transcript;
   byId("voice-review").disabled = Boolean(state.chatRun);
   byId("voice-action-label").textContent = translate(stage.action);
@@ -955,23 +977,34 @@ function releaseCapture(capture) {
   if (capture.context) void capture.context.close().catch(() => {});
 }
 
+function cancelLiveVoice(capture) {
+  if (!capture.liveId) return;
+  const id = capture.liveId;
+  capture.liveId = null;
+  void request("/api/voice/live/cancel", { id }, { keepalive: true }).catch(() => {});
+}
+
 function cancelCapture() {
-  if (!state.capture) return;
-  releaseCapture(state.capture);
+  const capture = state.capture;
+  if (!capture) return;
   state.capture = null;
+  releaseCapture(capture);
+  capture.partial?.abort();
+  capture.final?.abort();
+  cancelLiveVoice(capture);
   state.voiceStage = "idle";
   renderVoice();
 }
 
-async function encodeVoiceWav(capture) {
+async function encodeVoiceWav({ chunks, length: frames, sampleRate: inputRate }) {
   const sampleRate = 16000;
-  const length = Math.floor(capture.length * sampleRate / capture.context.sampleRate);
+  const length = Math.floor(frames * sampleRate / inputRate);
   if (length < Math.floor(sampleRate / 3)) throw new Error("voiceTooShort");
   const resampler = new OfflineAudioContext(1, length, sampleRate);
-  const input = resampler.createBuffer(1, capture.length, capture.context.sampleRate);
+  const input = resampler.createBuffer(1, frames, inputRate);
   const channel = input.getChannelData(0);
   let offset = 0;
-  for (const chunk of capture.chunks) {
+  for (const chunk of chunks) {
     channel.set(chunk, offset);
     offset += chunk.length;
   }
@@ -1002,6 +1035,26 @@ async function encodeVoiceWav(capture) {
   return wav.buffer;
 }
 
+async function requestVoicePartial(capture) {
+  const partial = new AbortController();
+  capture.partial = partial;
+  capture.nextPartialAt = capture.length + Math.ceil(capture.sampleRate * voicePartialSeconds);
+  try {
+    const wav = await encodeVoiceWav({
+      chunks: capture.chunks.slice(), length: capture.length, sampleRate: capture.sampleRate,
+    });
+    if (partial.signal.aborted) return;
+    const data = await request("/api/voice/live/partial", wav, { voiceRun: capture.liveId, signal: partial.signal });
+    if (state.capture !== capture || state.voiceStage !== "listening" || partial.signal.aborted) return;
+    capture.partialText = data.text;
+    renderVoice();
+  } catch {
+    // A quiet or busy interval can leave the last partial visible until the next snapshot.
+  } finally {
+    capture.partial = null;
+  }
+}
+
 function reportVoiceError(code) {
   state.voiceError = Object.hasOwn(strings[language], code) ? code : "voiceFailed";
   state.voiceStage = "error";
@@ -1009,26 +1062,37 @@ function reportVoiceError(code) {
 }
 
 async function finishCapture(capture) {
-  if (state.capture !== capture) return;
+  if (state.capture !== capture || state.voiceStage !== "listening") return;
   releaseCapture(capture);
-  state.capture = null;
+  capture.partial?.abort();
+  capture.final = new AbortController();
   state.voiceStage = "transcribing";
   renderVoice();
   try {
     const wav = await encodeVoiceWav(capture);
-    const data = await request("/api/voice/transcribe", wav, { speechLanguage: capture.language });
+    if (state.capture !== capture) return;
+    const signal = capture.final.signal;
+    const data = capture.liveId
+      ? await request("/api/voice/live/finish", wav, { voiceRun: capture.liveId, signal })
+      : await request("/api/voice/transcribe", wav, { speechLanguage: capture.language, signal });
+    if (state.capture !== capture) return;
+    state.capture = null;
     state.transcript = { text: data.text, language: capture.language };
     state.voiceStage = "response";
     renderVoice();
   } catch (error) {
-    reportVoiceError(error.message);
+    if (state.capture === capture) {
+      cancelLiveVoice(capture);
+      state.capture = null;
+      reportVoiceError(error.message);
+    }
   }
 }
 
 async function startCapture() {
   stopSpeech();
   stopChatAudio();
-  const capture = { language, chunks: [], length: 0 };
+  const capture = { language, live: byId("voice-live").checked, chunks: [], length: 0 };
   state.capture = capture;
   state.voiceError = null;
   state.transcript = null;
@@ -1051,7 +1115,17 @@ async function startCapture() {
     await capture.context.audioWorklet.addModule("/voice-capture.js");
     await capture.context.resume();
     if (state.capture !== capture) return;
-    const limit = capture.maxSeconds * capture.context.sampleRate;
+    capture.sampleRate = capture.context.sampleRate;
+    const limit = capture.maxSeconds * capture.sampleRate;
+    if (capture.live) {
+      const data = await request("/api/voice/live/start", { language: capture.language });
+      capture.liveId = data.id;
+      if (state.capture !== capture) {
+        cancelLiveVoice(capture);
+        return;
+      }
+      capture.nextPartialAt = Math.ceil(capture.sampleRate * voicePartialSeconds);
+    }
     capture.node = new AudioWorkletNode(capture.context, "voice-capture");
     capture.node.port.onmessage = ({ data }) => {
       if (state.capture !== capture) return;
@@ -1059,6 +1133,9 @@ async function startCapture() {
       capture.chunks.push(chunk);
       capture.length += chunk.length;
       if (capture.length >= limit) void finishCapture(capture);
+      else if (capture.liveId && !capture.partial && capture.length >= capture.nextPartialAt) {
+        void requestVoicePartial(capture);
+      }
     };
     capture.context.createMediaStreamSource(capture.stream).connect(capture.node);
     capture.node.connect(capture.context.destination);
@@ -1068,6 +1145,7 @@ async function startCapture() {
   } catch (error) {
     if (state.capture !== capture) return;
     releaseCapture(capture);
+    cancelLiveVoice(capture);
     state.capture = null;
     const errors = { NotAllowedError: "voiceDenied", NotFoundError: "voiceDevice", NotReadableError: "voiceDevice" };
     reportVoiceError(errors[error.name] || error.message);
