@@ -39,7 +39,7 @@ The December 13, 2026 run answered all eight visible questions correctly and sel
 | Identify unseen object under table | C | C | 33.923 | 2,769.7 |
 | Identify circle position on blank input | C | C | 33.802 | 2,769.6 |
 
-The benchmark establishes a CPU baseline for synthetic scenes and fixed-choice answers in Spanish. Real photographs, cluttered screenshots, open-ended descriptions, repeated-run variability, and inference with a model already loaded are pending evaluation. The dashboard workflow and GPU execution have separate acceptance checks.
+The benchmark establishes a CPU baseline for synthetic scenes and fixed-choice answers in Spanish. A [follow-up](QWEN_OPEN_VISION_EVALUATION.md) evaluates open-ended answers on public photographs and synthetic application panels. Real Windows captures, repeated-run variability, and inference with a model already loaded are pending evaluation. The dashboard workflow and GPU execution have separate acceptance checks.
 
 All 222 application unit tests and 27 research unit tests passed. Three application tests exercise answer parsing, paired fixture geometry, and score aggregation. The independent eleven-case terminal run exercises the installed model.
 

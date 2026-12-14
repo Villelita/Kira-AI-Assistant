@@ -114,3 +114,5 @@ On the Intel Core i5-12500H, Edge 159.0.4402.55 displayed the first Whisper part
 ## Phase 4 Qwen3-VL CPU evaluation
 
 The verified Qwen3-VL-2B-Instruct Q4_K_M model and Q8_0 visual companion total 1.45 GiB on disk. In eleven fresh-process runs on the Intel Core i5-12500H, llama.cpp `b13045` used six CPU threads, a 2,048-token context, a 1,024-token image budget, and zero GPU offload. Median elapsed time was 33.802 seconds (32.863–34.525 seconds), with a maximum native process working set of 2,769.9 MiB. These measurements include startup for each question. [Qwen vision evaluation](QWEN_VISION_EVALUATION.md)
+
+With open-ended questions and a 72-token answer cap on public photos and synthetic panels, ten fresh-process CPU runs took a median of 35.64 seconds (34.810–37.319 seconds). The native process peak working set reached 2,782.0 MiB. Startup, model loading, image encoding, and answer generation are included in elapsed time. [Open-ended vision evaluation](QWEN_OPEN_VISION_EVALUATION.md)

@@ -16,6 +16,7 @@ import zlib
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from src.assistant.llama import LOCAL_ROOT, SERVER_PATH
 
@@ -188,20 +189,19 @@ def summarize(results: list[dict]) -> dict:
     }
 
 
-def run_case(case: Case, directory: Path) -> dict:
-    choices = "\n".join(f"{letter}. {option}" for letter, option in zip("ABC", case.options, strict=True))
-    prompt = (
-        "Responde solo con la letra A, B o C. Basa la respuesta en lo que se ve en la imagen. "
-        "Si la imagen no permite responder, elige C.\n"
-        f"{case.question}\n{choices}"
-    )
-    prompt_path = directory / "prompt.txt"
-    prompt_path.write_text(prompt, encoding="utf-8")
+def infer_image(image: Path, prompt: str, *, max_tokens: int, timeout: int) -> dict:
+    with TemporaryDirectory(prefix="kira-vision-") as directory:
+        prompt_path = Path(directory) / "prompt.txt"
+        prompt_path.write_text(prompt, encoding="utf-8")
+        return run_native(image, prompt_path, max_tokens=max_tokens, timeout=timeout)
+
+
+def run_native(image: Path, prompt_path: Path, *, max_tokens: int, timeout: int) -> dict:
     command = [
-        str(ENGINE), "-m", str(MODEL), "--mmproj", str(PROJECTOR), "--image", str(directory / f"{case.scene}.png"),
+        str(ENGINE), "-m", str(MODEL), "--mmproj", str(PROJECTOR), "--image", str(image),
         "-f", str(prompt_path), "-c", "2048", "--image-min-tokens", "1024", "--image-max-tokens", "1024",
         "-t", "6", "--threads-batch", "6", "--n-gpu-layers", "0", "--no-mmproj-offload",
-        "--temp", "0", "--seed", "42", "-n", "24", "--no-warmup",
+        "--temp", "0", "--seed", "42", "-n", str(max_tokens), "--no-warmup",
     ]
     peaks = []
     done = threading.Event()
@@ -212,20 +212,30 @@ def run_case(case: Case, directory: Path) -> dict:
         monitor = threading.Thread(target=sample_working_set, args=(worker.pid, done, peaks))
         monitor.start()
         try:
-            stdout, stderr = worker.communicate(timeout=75)
+            stdout, stderr = worker.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             worker.kill()
             worker.communicate()
-            raise RuntimeError(f"{case.name} timed out") from None
+            raise RuntimeError(f"{image.name} timed out") from None
         finally:
             done.set()
             monitor.join()
         seconds = time.perf_counter() - started
         if worker.returncode:
-            raise RuntimeError(f"{case.name} failed with exit code {worker.returncode}: {stderr[-1500:]}")
-    raw = stdout.strip()
-    return {"case": case.name, "expected": case.expected, "answer": parse_answer(raw, case.options), "raw": raw,
-            "seconds": round(seconds, 3), "peak_working_set_mib": round(max(peaks) / 2**20, 1) if peaks else None}
+            raise RuntimeError(f"{image.name} failed with exit code {worker.returncode}: {stderr[-1500:]}")
+    return {"raw": stdout.strip(), "seconds": round(seconds, 3),
+            "peak_working_set_mib": round(max(peaks) / 2**20, 1) if peaks else None}
+
+
+def run_case(case: Case, directory: Path) -> dict:
+    choices = "\n".join(f"{letter}. {option}" for letter, option in zip("ABC", case.options, strict=True))
+    prompt = (
+        "Responde solo con la letra A, B o C. Basa la respuesta en lo que se ve en la imagen. "
+        "Si la imagen no permite responder, elige C.\n"
+        f"{case.question}\n{choices}"
+    )
+    result = infer_image(directory / f"{case.scene}.png", prompt, max_tokens=24, timeout=75)
+    return {"case": case.name, "expected": case.expected, "answer": parse_answer(result["raw"], case.options), **result}
 
 
 def main() -> None:
