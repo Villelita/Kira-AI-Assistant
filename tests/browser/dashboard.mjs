@@ -25,14 +25,18 @@ from src.assistant.gmail import InboxEntry
 from src.assistant.image_ocr import LocalImageOcr
 from src.assistant.llama import LocalLlamaCompletion
 from src.assistant.speech import LocalSpeech, SpeechError, _pcm_wav
-from src.assistant.voice import LocalWhisper, _audio_frames
+from src.assistant.voice import LocalWhisper, VoiceError, _audio_frames
 
 subject = "<b>Informe de prueba</b>"
 message = EmailMessage()
 message["Subject"] = subject
 message.set_content("Irene enviará el informe mañana.")
-def transcribe(recording, language):
-    _audio_frames(recording)
+def transcribe(recording, language, *, cancel=None, timeout=45):
+    frames = _audio_frames(recording)
+    if cancel is not None and cancel.wait(0.2):
+        raise VoiceError("voiceCancelled")
+    if timeout == 8:
+        return f"<b>Partial fixture ({language}) {len(frames) // 32000}s</b>"
     return f"<b>Microphone fixture ({language})</b>"
 
 class FakeChat:
@@ -284,7 +288,86 @@ test("local dashboard voice, chat, supervised reminders, OCR, diagnostics, Tasks
   assert.equal(requests.filter((path) => path === "/api/voice/transcribe").length, 1);
   assert.ok(!requests.some((path) => path.startsWith("/api/chat")));
 
-  const transcript = await content("voice-caption");
+  assert.equal(await evaluate("document.querySelector('#voice-live').checked"), false);
+  assert.ok(!requests.includes("/api/voice/live/start"));
+  await click("language");
+  assert.equal(await content("voice-status"), "Transcripción");
+  await click("voice-live");
+  await evaluate(`globalThis.partialUpdates = [];
+    new MutationObserver(() => {
+      const value = document.querySelector('#voice-partial-text').textContent;
+      if (value && partialUpdates.at(-1) !== value) partialUpdates.push(value);
+    }).observe(document.querySelector('#voice-partial-text'), { childList: true, characterData: true, subtree: true });`);
+  const liveStart = performance.now();
+  await clickVoice();
+  await until(async () => await content("voice-status") === "Grabando", "live microphone capture");
+  await click("language");
+  await until(() => evaluate("!document.querySelector('#voice-partial').hidden"), "first visible live transcript", 12000);
+  const firstPartialSeconds = (performance.now() - liveStart) / 1000;
+  assert.equal(await content("voice-status"), "Recording");
+  assert.equal(await evaluate("document.querySelector('#voice-partial-text').lang"), "es");
+  assert.equal(await evaluate("document.querySelector('#voice-partial-text b')"), null);
+  assert.equal(await evaluate("document.querySelector('#voice-review').hidden"), true);
+  assert.equal(await evaluate("lastMic.getTracks().some((track) => track.readyState === 'live')"), true);
+  assert.ok(!requests.includes("/api/voice/live/finish"));
+  if (!voiceFixture) assert.match(await content("voice-partial-text"), /^<b>Partial fixture \(es\)/);
+  if (voiceFixture) {
+    await until(() => evaluate("state.capture?.length >= state.capture?.sampleRate * 14"),
+      "complete FLEURS input captured by Edge", 18000);
+  } else {
+    await until(() => evaluate("partialUpdates.length >= 2"), "visible provisional text changes");
+  }
+  const liveStop = performance.now();
+  await clickVoice();
+  await until(async () => {
+    const error = await evaluate("state.voiceError");
+    assert.ok(!error, `Final live transcription failed: ${error}`);
+    return await content("voice-status") === "Transcript";
+  }, "final live transcript", 48000);
+  const finalLiveSeconds = (performance.now() - liveStop) / 1000;
+  assert.equal(await evaluate("document.querySelector('#voice-partial').hidden"), true);
+  assert.equal(await evaluate("document.querySelector('#voice-review').hidden"), false);
+  assert.equal(await evaluate("lastMic.getTracks().every((track) => track.readyState === 'ended')"), true);
+  assert.equal(requests.filter((path) => path === "/api/voice/live/start").length, 1);
+  assert.equal(requests.filter((path) => path === "/api/voice/live/finish").length, 1);
+  assert.equal(requests.filter((path) => path === "/api/voice/transcribe").length, 1);
+
+  const reviewedText = await content("voice-caption");
+  if (voiceFixture) {
+    assert.match(reviewedText, /plantas.*ropa/i);
+    const samples = await evaluate("partialUpdates");
+    const wer = `
+import csv
+import json
+import sys
+from pathlib import Path
+from scripts.evaluate_voice import word_edits, words
+with Path(".local/voice-eval/es_419.tsv").open(encoding="utf-8", newline="") as file:
+    expected = next(words(row[2]) for row in csv.reader(file, delimiter="\\t")
+                    if row[1] == "4963359825952343829.wav")
+data = json.loads(sys.argv[1])
+drafts = [words(text) for text in (*data["partials"], data["final"])]
+rewritten = 0
+for previous, current in zip(drafts, drafts[1:]):
+    shared = 0
+    for left, right in zip(previous, current):
+        if left != right:
+            break
+        shared += 1
+    rewritten += len(previous) - shared
+print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": len(expected),
+                  "updates": len(data["partials"]), "rewritten": rewritten}))
+`;
+    const { stdout } = await execute(resolve(".venv/Scripts/python.exe"), [
+      "-B", "-X", "utf8", "-c", wer, JSON.stringify({ final: reviewedText, partials: samples }),
+    ], { timeout: 10000, windowsHide: true });
+    const report = JSON.parse(stdout);
+    context.diagnostic(`Live first text ${firstPartialSeconds.toFixed(2)} s, Stop to final ${finalLiveSeconds.toFixed(2)} s, ${report.updates} visible partials, ${report.rewritten} provisional words revised, ${report.edits}/${report.words} final word edits.`);
+  } else {
+    assert.equal(reviewedText, "<b>Microphone fixture (es)</b>");
+  }
+
+  const transcript = reviewedText;
   assert.equal(await content("voice-review"), "Review before sending");
   await click("voice-review");
   assert.deepEqual(await evaluate(`[state.view, document.activeElement.id, document.getElementById('chat-draft').value]`),
@@ -329,6 +412,20 @@ test("local dashboard voice, chat, supervised reminders, OCR, diagnostics, Tasks
   assert.ok(!(await answer()).includes("\u001b"), "chat text should contain no terminal color codes");
   assert.equal(await evaluate(`document.getElementById('chat-draft').value`), "");
   if (realChat) context.diagnostic(`Edited transcript to visible Qwen reply: ${((performance.now() - sentAt) / 1000).toFixed(2)} s`);
+
+  await clickVoice();
+  await until(async () => await content("voice-status") === "Recording", "second live recording");
+  const previousPartials = requests.filter((path) => path === "/api/voice/live/partial").length;
+  await until(() => requests.filter((path) => path === "/api/voice/live/partial").length > previousPartials,
+    "partial request before cancellation");
+  await click("voice-cancel");
+  await until(() => requests.includes("/api/voice/live/cancel"), "sent live cancellation");
+  assert.equal(await content("voice-status"), "Standing by");
+  assert.equal(await evaluate("lastMic.getTracks().every((track) => track.readyState === 'ended')"), true);
+  assert.equal(await evaluate("document.querySelector('#voice-partial').hidden"), true);
+  assert.equal(await evaluate("document.querySelector('#voice-review').hidden"), true);
+  assert.equal(requests.filter((path) => path === "/api/voice/live/finish").length, 1);
+  await click("voice-live");
 
   await draft("¿Cuál es la clave del taller? Responde solo con la clave.");
   sentAt = performance.now();

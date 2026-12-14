@@ -23,6 +23,25 @@ The aggregate Spanish WER was **22.2%** (14 edits across 63 reference words). Th
 
 The automated checks also covered microphone denial, cancellation without an audio upload, stopping the media tracks, language selection at the start of recording, plain-text rendering, silent and malformed inputs, missing assets, and bounded engine execution. The physical microphone, conversational speech, room noise, and resource use under simultaneous text inference remain unmeasured. The four public clips establish a small baseline and cannot estimate accuracy for daily use.
 
+## Live transcription
+
+Live mode uses cumulative audio snapshots every 2.5 seconds when the preceding snapshot is finished. A fresh CPU process decodes each snapshot. Stop interrupts the outstanding partial before decoding all captured audio, and Cancel clears the view and terminates the active live process.
+
+The measured run used the same Whisper model, CPU, and Python version as the baseline, with Edge 159.0.4402.55 and Node.js 24.22.3. The browser's simulated microphone played the 13.44-second Spanish clip `4963359825952343829` from the FLEURS test split. Timing runs from the user action to rendered text. To count revised words, the evaluator compares each displayed transcript with the next one and counts the old words after their shared initial sequence. It includes the transition to the final transcript. Newly appended words do not count as revisions.
+
+| Measurement | Observed result |
+| --- | ---: |
+| Record voice to first visible partial | 3.96 s |
+| Visible partials before Stop | 4 |
+| Provisional words revised across updates | 12 |
+| Stop to final transcript | 1.95 s |
+| Final word edits against the Spanish reference | 2 / 29 |
+| Stop to final transcript in the standard mode, same browser run | 1.87 s |
+
+A separate in-process probe submitted cumulative snapshots of the English FLEURS clip through the same live controller. The 2.5- and 5-second snapshots returned in 1.407 and 1.476 seconds, respectively. The final transcript took 1.490 seconds and matched all 14 reference words. Another probe canceled a real Whisper process immediately after detecting its launch. The process had exited, its temporary directory was gone, and the inference slot was available 2.8 ms after cancellation in that run.
+
+The 219 assistant unit tests, 27 research tests, and both Edge runs passed. Automated coverage included origin and session checks, superseded partial results, rejection of requests for closed runs, capture after a cancellation, microphone release, the separation between provisional and reviewable text, and cancellation during final decoding. The microphone in these browser runs was simulated. Physical microphone behavior, conversational speech, and peak working set remain unmeasured.
+
 ## Reproduce
 
 Run from the project root using the existing Windows Python environment. The following downloads place evaluation assets under the ignored `.local` directory.

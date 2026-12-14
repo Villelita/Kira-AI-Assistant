@@ -7,8 +7,10 @@ import subprocess
 import wave
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 
-from .llama import LOCAL_ROOT
+from .chat import GenerationCancelled
+from .llama import LOCAL_ROOT, _run_cancellable_console
 
 
 ENGINE = LOCAL_ROOT / "whisper.cpp" / "b5907" / "Release" / "whisper-cli.exe"
@@ -54,7 +56,9 @@ class LocalWhisper:
     def ready(self) -> bool:
         return self.engine.is_file() and self.model.is_file()
 
-    def transcribe(self, content: bytes, language: str, *, timeout: float = TIMEOUT_SECONDS) -> str:
+    def transcribe(
+        self, content: bytes, language: str, *, timeout: int = TIMEOUT_SECONDS, cancel: Event | None = None,
+    ) -> str:
         if language not in LANGUAGES:
             raise VoiceError("voiceAudio")
         frames = _audio_frames(content)
@@ -71,17 +75,25 @@ class LocalWhisper:
 
             system_variables = {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP"}
             environment = {key: value for key, value in os.environ.items() if key.upper() in system_variables}
+            command = [
+                str(self.engine), "-m", str(self.model), "-f", str(source), "-l", language,
+                "--no-gpu", "--threads", "6", "--no-timestamps", "--output-txt", "--output-file", str(output),
+            ]
+            flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
             try:
-                process = subprocess.run(
-                    [str(self.engine), "-m", str(self.model), "-f", str(source), "-l", language,
-                     "--no-gpu", "--threads", "6", "--no-timestamps", "--output-txt", "--output-file", str(output)],
-                    cwd=self.engine.parent, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    stdin=subprocess.DEVNULL, timeout=timeout,
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-                )
+                if cancel is None:
+                    process = subprocess.run(
+                        command, cwd=self.engine.parent, env=environment, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=timeout, creationflags=flags,
+                    )
+                else:
+                    process = _run_cancellable_console(command, self.engine.parent, environment, flags,
+                                                       timeout, cancel, None, None)
                 if process.returncode:
                     raise VoiceError("voiceFailed")
                 transcript = " ".join(output.with_suffix(".txt").read_text(encoding="utf-8-sig").split())
+            except GenerationCancelled:
+                raise VoiceError("voiceCancelled") from None
             except subprocess.TimeoutExpired:
                 raise VoiceError("voiceTimeout") from None
             except (OSError, UnicodeError):

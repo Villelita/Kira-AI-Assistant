@@ -86,7 +86,12 @@ p { line-height: 1.55; }
 .voice-wave i { width: 2px; height: 11px; border-radius: 2px; background: currentColor; }
 .voice-wave i:nth-child(2n) { height: 19px; }
 .voice-wave i:nth-child(3) { height: 30px; }
-.voice-copy { display: grid; align-self: start; gap: 5px; }
+.voice-copy, .voice-readout { display: grid; align-self: start; gap: 5px; min-width: 0; }
+.voice-live-option { display: inline-flex; justify-self: center; align-items: center; gap: 7px; color: var(--muted); font-size: .82rem; margin-top: 5px; cursor: pointer; }
+.voice-live-option input { accent-color: var(--primary); }
+.voice-partial { text-align: left; max-width: 35ch; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.voice-partial > p:first-child { color: var(--muted); font-size: .76rem; }
+#voice-partial-text { font-size: .86rem; overflow-wrap: anywhere; }
 #voice-status { display: inline-flex; justify-content: center; align-items: center; gap: 7px; color: var(--primary); font-weight: 680; font-size: .9rem; }
 #voice-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 9px currentColor; }
 #voice-caption { max-width: 35ch; color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }

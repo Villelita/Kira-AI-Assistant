@@ -15,7 +15,7 @@ Production and research share this roadmap. Each milestone is independently test
 
 The owner directed the project to finish Phase 4, return to the remaining Phase 3 work, and then begin Phase 5. This is the order for the remaining work. Existing milestones retain their individual acceptance evidence. [Decision log](DECISIONS.md)
 
-1. **Phase 4.** The supervised Chat reminder has passed its [acceptance checks](CHAT_REMINDER_EVALUATION.md). Next, show partial transcription during microphone capture and measure its latency and accuracy, and evaluate scene understanding on explicitly selected images on the current hardware. Finish the real Windows window capture check by comparing the visible OCR output with the synthetic Notepad reference. The owner reported seeing the preview, and the text comparison remains pending.
+1. **Phase 4.** The supervised Chat reminder and live microphone transcription have passed their [reminder](CHAT_REMINDER_EVALUATION.md) and [live transcription](VOICE_EVALUATION.md#live-transcription) checks. Next, evaluate scene understanding on explicitly selected images on the current hardware. Finish the real Windows window capture check by comparing the visible OCR output with the synthetic Notepad reference. The owner reported seeing the preview, and the text comparison remains pending.
 2. **Phase 3.** Finish calendar and appointment workflows, permission-scoped web and MCP tools, and explicitly authorized Gmail sending. The local reminder, task, commitment extraction, and Gmail read and draft milestones already have their own evidence.
 3. **Phase 5.** Begin telephony and consent workflows, predictive analytics and Power BI monitoring, and the 24/7 deployment assessment after the Phase 3 work is accepted.
 
@@ -179,6 +179,10 @@ The owner selected the voice console design for the start screen. The updated da
 Portable `whisper.cpp` and the multilingual `base` model run on the laptop CPU. The setup script verifies both SHA-256 checksums. `faster-whisper` remains a candidate for tighter Python integration through CTranslate2. [whisper.cpp](https://github.com/ggml-org/whisper.cpp) · [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
 
 The [local speech evaluation](VOICE_EVALUATION.md) reports word error rate, latency, and browser workflows.
+
+## Phase 4 live transcription milestone
+
+**Implemented with owner approval.** The voice console can display provisional text during a recording. The owner selects live mode before starting and can stop for a full transcript or cancel the live run. The [live transcription evaluation](VOICE_EVALUATION.md#live-transcription) reports first visible text, changes to provisional words, final word error, and native worker cancellation.
 
 ## Phase 4 dashboard conversation milestone
 

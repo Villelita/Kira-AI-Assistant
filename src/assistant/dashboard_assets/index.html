@@ -31,9 +31,19 @@
           <span class="voice-orbit outer"></span><span class="voice-orbit middle"></span><span class="voice-orbit inner"></span>
           <span class="voice-core"><span class="voice-wave"><i></i><i></i><i></i><i></i><i></i></span></span>
         </div>
-        <div class="voice-copy" role="status" aria-live="polite" aria-atomic="true">
-          <p id="voice-status">En espera</p>
-          <p id="voice-caption">Graba una frase para verla en texto.</p>
+        <div class="voice-copy">
+          <div class="voice-readout" role="status" aria-live="polite" aria-atomic="true">
+            <p id="voice-status">En espera</p>
+            <p id="voice-caption">Graba una frase para verla en texto.</p>
+          </div>
+          <div id="voice-partial" class="voice-partial" hidden>
+            <p data-text="voicePartial">Texto parcial</p>
+            <p id="voice-partial-text" role="status"></p>
+          </div>
+          <label class="voice-live-option">
+            <input id="voice-live" type="checkbox" autocomplete="off">
+            <span data-text="voiceLive">Transcripción en vivo</span>
+          </label>
         </div>
         <div class="voice-actions">
           <button id="voice-action" class="button primary voice-action" type="button"><span class="icon icon-mic" aria-hidden="true"></span><span id="voice-action-label">Grabar voz</span></button>

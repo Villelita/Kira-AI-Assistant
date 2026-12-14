@@ -27,6 +27,7 @@ from .gmail import GMAIL_READ_SCOPE, MAX_INBOX_RESULTS, GmailError, GmailInbox, 
 from .gmail_tasks import gmail_task_title, save_gmail_task, suggested_deadline
 from .image_ocr import MAX_IMAGE_BYTES, OCR_FORMATS, OCR_LANGUAGES, ImageOcrError, LocalImageOcr
 from .knowledge import KnowledgeError
+from .live_voice import LiveVoice, voice_run_id
 from .llama import LOCAL_ROOT, LOOPBACK, LocalLlamaCompletion
 from .mail import MailError, inspect_mime
 from .mail_summary import summarize_mail
@@ -36,7 +37,7 @@ from .speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
 from .speech import LocalSpeech, SpeechError
 from .spoken_reply import SpokenReply
 from .tasks import Task, TaskError, TaskStore
-from .voice import LANGUAGES, MAX_AUDIO_BYTES, MAX_SECONDS, LocalWhisper, VoiceError
+from .voice import LANGUAGES, MAX_AUDIO_BYTES, MAX_SECONDS, TIMEOUT_SECONDS as VOICE_TIMEOUT, LocalWhisper, VoiceError
 
 
 _ASSET_ROOT = Path(__file__).with_name("dashboard_assets")
@@ -56,6 +57,7 @@ _TASK_ID = re.compile(r"[0-9a-f]{32}")
 _CHAT_RUN_ID = re.compile(r"[0-9a-f]{32}")
 _SESSION_HEADER = "X-Assistant-Session"
 _SPEECH_LANGUAGE_HEADER = "X-Assistant-Speech-Language"
+_VOICE_RUN_HEADER = "X-Assistant-Voice-Run"
 _IMAGE_LANGUAGE_HEADER = "X-Assistant-Image-Language"
 _CONTENT_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                    "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
@@ -132,6 +134,7 @@ class Dashboard:
         self.image_ocr = LocalImageOcr()
         self.reminder_actions = ReminderActions(database)
         self._inference_lock = Lock()
+        self.live_voice = LiveVoice(self.transcribe)
         self._chat_lock = Lock()
         self._active_chat: tuple[str, Event] | None = None
         self._gmail_lock = Lock()
@@ -155,21 +158,17 @@ class Dashboard:
         finally:
             self._inference_lock.release()
 
-    def transcribe(self, content: bytes, language: str) -> dict:
+    def transcribe(
+        self, content: bytes, language: str, *, timeout: int = VOICE_TIMEOUT, cancel: Event | None = None,
+    ) -> dict:
         if not self._inference_lock.acquire(blocking=False):
-            raise PanelError(HTTPStatus.CONFLICT, "voiceBusy")
+            raise VoiceError("voiceBusy")
         try:
-            return {"text": self.voice.transcribe(content, language)}
-        except VoiceError as error:
-            code = str(error)
-            status = {
-                "voiceAudio": HTTPStatus.UNPROCESSABLE_ENTITY,
-                "voiceTooShort": HTTPStatus.UNPROCESSABLE_ENTITY,
-                "voiceNoSpeech": HTTPStatus.UNPROCESSABLE_ENTITY,
-                "voiceUnavailable": HTTPStatus.SERVICE_UNAVAILABLE,
-                "voiceTimeout": HTTPStatus.GATEWAY_TIMEOUT,
-            }.get(code, HTTPStatus.INTERNAL_SERVER_ERROR)
-            raise PanelError(status, code) from None
+            if cancel is None:
+                return {"text": self.voice.transcribe(content, language)}
+            if cancel.is_set():
+                raise VoiceError("voiceCancelled")
+            return {"text": self.voice.transcribe(content, language, timeout=timeout, cancel=cancel)}
         finally:
             self._inference_lock.release()
 
@@ -526,7 +525,19 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 audio = self._read_body("audio/wav", MAX_AUDIO_BYTES)
                 self._json(HTTPStatus.OK, panel.transcribe(audio, languages[0]))
                 return
+            voice_action = {
+                "/api/voice/live/partial": panel.live_voice.partial,
+                "/api/voice/live/finish": panel.live_voice.finish,
+            }.get(self.path)
+            if voice_action is not None:
+                runs = self.headers.get_all(_VOICE_RUN_HEADER) or []
+                if len(runs) != 1:
+                    raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest")
+                run_id = voice_run_id(runs[0])
+                self._json(HTTPStatus.OK, voice_action(run_id, self._read_body("audio/wav", MAX_AUDIO_BYTES)))
+                return
             post = {
+                "/api/voice/live/start": panel.live_voice.start, "/api/voice/live/cancel": panel.live_voice.cancel,
                 "/api/diagnostics": panel.test_engines,
                 "/api/tasks/add": panel.add_task, "/api/tasks/complete": panel.complete_task,
                 "/api/gmail/connect": panel.connect, "/api/gmail/disconnect": panel.disconnect,
@@ -543,6 +554,19 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 self._dispatch()
             except PanelError as error:
                 self._json(error.status, {"error": error.code})
+            except VoiceError as error:
+                code = str(error)
+                status = {
+                    "voiceAudio": HTTPStatus.UNPROCESSABLE_ENTITY,
+                    "voiceTooShort": HTTPStatus.UNPROCESSABLE_ENTITY,
+                    "voiceNoSpeech": HTTPStatus.UNPROCESSABLE_ENTITY,
+                    "voiceUnavailable": HTTPStatus.SERVICE_UNAVAILABLE,
+                    "voiceTimeout": HTTPStatus.GATEWAY_TIMEOUT,
+                    "voiceBusy": HTTPStatus.CONFLICT,
+                    "voiceLiveClosed": HTTPStatus.CONFLICT,
+                    "voiceCancelled": HTTPStatus.CONFLICT,
+                }.get(code, HTTPStatus.INTERNAL_SERVER_ERROR)
+                self._json(status, {"error": code})
             except ReminderActionError as error:
                 code = str(error)
                 status = (HTTPStatus.CONFLICT if code in {"reminderReviewExpired", "reminderAlreadySaved"}
@@ -556,7 +580,7 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.CONFLICT, {"error": "gmailConfig"})
             except (OSError, sqlite3.Error):
                 self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "localError"})
-        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+        except (ConnectionError, TimeoutError):
             pass
 
     def do_GET(self) -> None:
