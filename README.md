@@ -59,6 +59,12 @@ Open **Image** (**Imagen**) and select a PNG or JPG up to 5 MiB. In desktop Edge
 
 Choose Spanish (Mexico) or English (US) and select **Read image**. The selected Windows OCR language must be available locally. Edit the extracted text in the dashboard or select an excerpt and choose **Open in Chat**. This fills an empty draft. Use **Send** in Chat when the draft is ready. [Image OCR evaluation](docs/IMAGE_OCR_EVALUATION.md)
 
+### Ask about an image
+
+In **Image**, select a PNG or JPG or preview one window or tab frame. Enter a question and select **Ask about the image** (**Preguntar sobre la imagen**). The answer appears alongside the selected image. Choose **Cancel analysis** (**Cancelar análisis**) to stop the local process. The answer uses the dashboard language selected when the request starts.
+
+This experimental feature uses the portable CPU executable and two local Qwen vision files. Compare the response with the image, especially for chart values and other numerical details. [Model setup](docs/QWEN_VISION_EVALUATION.md#reproduction) · [Dashboard vision evaluation](docs/DASHBOARD_IMAGE_QUESTIONS_EVALUATION.md)
+
 ## Run the local text assistant
 
 Use a regular PowerShell terminal from the repository root. Use the prepared project interpreter in `.venv`, or prepare it using the Python setup steps below. The setup script verifies the official portable `llama.cpp` package and Qwen model against their published SHA-256 checksums. It stores them under `.local`. Run it on a fresh checkout to prepare the model, then launch the CLI.

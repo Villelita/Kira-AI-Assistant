@@ -9,6 +9,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
+from urllib.parse import quote
 from unittest.mock import patch
 
 from src.assistant.chat import CONTEXT_TOKENS, Completion, GenerationCancelled, InferenceError, InferenceUnavailable
@@ -305,6 +306,53 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("textContent", script[1])
         self.assertNotIn("innerHTML", script[1])
         self.assertEqual(self.request("/notes.txt")[0], 404)
+
+    def test_image_question_checks_request_boundary_and_streams_plain_answer(self):
+        path = "/api/image/ask"
+        image = b"fixture"
+        question = "¿Qué se ve?"
+        headers = {"Content-Type": "image/png", "X-Assistant-Image-Language": "es",
+                   "X-Assistant-Image-Run": "1" * 32, "X-Assistant-Image-Question": quote(question)}
+        with patch.object(self.server.panel.image_vision, "answer", return_value="<b>Visible</b>") as answer:
+            for changes, authenticated, status in (
+                ({}, False, 401), ({"Origin": "https://example.invalid"}, True, 403),
+                ({"Content-Type": "image/gif"}, True, 400), ({"X-Assistant-Image-Language": "fr"}, True, 400),
+                ({"X-Assistant-Image-Run": "bad"}, True, 400), ({"X-Assistant-Image-Question": "%FF"}, True, 400),
+                ({"X-Assistant-Image-Question": "A" * 401}, True, 400),
+                ({"Content-Length": MAX_IMAGE_BYTES + 1}, True, 400),
+            ):
+                self.assertEqual(self.request(path, method="POST", data=image, headers=headers | changes,
+                                              authenticated=authenticated)[0], status)
+            answer.assert_not_called()
+            status, response, metadata = self.request(path, method="POST", data=image, headers=headers)
+            self.assertEqual(status, 200)
+            self.assertEqual([json.loads(line) for line in response.splitlines()],
+                             [{"type": "started"}, {"type": "done", "text": "<b>Visible</b>"}])
+            self.assertEqual(metadata["Cache-Control"], "no-store")
+            self.assertEqual(answer.call_args.args, (image, "image/png", question, "es"))
+        self.assertFalse(self.database.exists())
+
+    def test_image_cancellation_only_applies_to_active_run_and_releases_inference(self):
+        panel = self.server.panel
+        entered = Event()
+        run_id = "2" * 32
+
+        def answer(_image, _mime, _question, _language, *, cancel):
+            entered.set()
+            self.assertTrue(cancel.wait(3))
+            raise GenerationCancelled
+
+        with patch.object(panel.image_vision, "answer", side_effect=answer), ThreadPoolExecutor(max_workers=1) as pool:
+            run = pool.submit(panel.ask_image, b"fixture", "image/png", "Describe", "es", run_id, lambda: None)
+            self.assertTrue(entered.wait(3))
+            self.assertEqual(self.post("/api/chat", {"prompt": "Other task"}), (409, {"error": "chatBusy"}))
+            self.assertEqual(self.request("/api/image/cancel", method="POST", data={"id": run_id},
+                                          authenticated=False)[0], 401)
+            self.assertEqual(self.post("/api/image/cancel", {"id": "3" * 32}), (200, {"cancelled": False}))
+            self.assertEqual(self.post("/api/image/cancel", {"id": run_id}), (200, {"cancelled": True}))
+            self.assertEqual(run.result(timeout=3), {"type": "cancelled"})
+        self.assertFalse(panel._inference_lock.locked())
+        self.assertEqual(self.post("/api/image/cancel", {"id": run_id}), (200, {"cancelled": False}))
 
     def test_voice_requests_are_authenticated_and_require_bounded_wav_and_a_known_language(self):
         path = "/api/voice/transcribe"

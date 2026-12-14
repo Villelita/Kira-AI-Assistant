@@ -6,6 +6,9 @@ import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
+
+from .llama import _run_cancellable_console
 
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -34,7 +37,9 @@ class LocalImageOcr:
     def ready(self) -> bool:
         return self._windows_shell() is not None and _WORKER.is_file()
 
-    def recognize(self, content: bytes, mime: str, language: str, *, timeout: float = TIMEOUT_SECONDS) -> str:
+    def recognize(
+        self, content: bytes, mime: str, language: str, *, timeout: float = TIMEOUT_SECONDS, cancel: Event | None = None,
+    ) -> str:
         if mime not in OCR_FORMATS or language not in OCR_LANGUAGES or len(content) > MAX_IMAGE_BYTES:
             raise ImageOcrError("imageInvalid")
         image_format, signature = OCR_FORMATS[mime]
@@ -54,11 +59,14 @@ class LocalImageOcr:
                 image.write_bytes(content)
                 request = json.dumps({"path": str(image), "language": OCR_LANGUAGES[language], "format": image_format,
                                       "max_side": MAX_IMAGE_SIDE, "max_pixels": MAX_IMAGE_PIXELS}).encode("utf-8")
-                result = subprocess.run(
-                    [str(windows_shell), "-NoProfile", "-NonInteractive", "-EncodedCommand", script],
-                    env=environment, input=request, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-                )
+                command = [str(windows_shell), "-NoProfile", "-NonInteractive", "-EncodedCommand", script]
+                flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+                if cancel is None:
+                    result = subprocess.run(command, env=environment, input=request, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, timeout=timeout, creationflags=flags)
+                else:
+                    result = _run_cancellable_console(command, windows_shell.parent, environment, flags,
+                                                      timeout, cancel, request, None)
         except subprocess.TimeoutExpired:
             raise ImageOcrError("imageTimeout") from None
         except OSError:

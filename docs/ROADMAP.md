@@ -15,7 +15,7 @@ Production and research share this roadmap. Each milestone is independently test
 
 The owner directed the project to finish Phase 4, return to the remaining Phase 3 work, and then begin Phase 5. This is the order for the remaining work. Existing milestones retain their individual acceptance evidence. [Decision log](DECISIONS.md)
 
-1. **Phase 4.** The supervised Chat reminder and live microphone transcription have passed their [reminder](CHAT_REMINDER_EVALUATION.md) and [live transcription](VOICE_EVALUATION.md#live-transcription) checks. The CPU scene-understanding evaluations are complete for [fixed choices](QWEN_VISION_EVALUATION.md) and [open questions](QWEN_OPEN_VISION_EVALUATION.md). Dashboard integration of scene understanding is pending its own design and approval. Finish the real Windows window capture check by comparing the visible OCR output with the synthetic Notepad reference. The owner reported seeing the preview, and the text comparison remains pending.
+1. **Phase 4.** The supervised Chat reminder and live microphone transcription have passed their [reminder](CHAT_REMINDER_EVALUATION.md) and [live transcription](VOICE_EVALUATION.md#live-transcription) checks. The CPU scene-understanding evaluations are complete for [fixed choices](QWEN_VISION_EVALUATION.md) and [open questions](QWEN_OPEN_VISION_EVALUATION.md). [Dashboard image questions](DASHBOARD_IMAGE_QUESTIONS_EVALUATION.md) are available as an experimental local workflow. Finish the real Windows window capture check by comparing the visible OCR output with the synthetic Notepad reference. The owner reported seeing the preview, and the text comparison remains pending.
 2. **Phase 3.** Finish calendar and appointment workflows, permission-scoped web and MCP tools, and explicitly authorized Gmail sending. The local reminder, task, commitment extraction, and Gmail read and draft milestones already have their own evidence.
 3. **Phase 5.** Begin telephony and consent workflows, predictive analytics and Power BI monitoring, and the 24/7 deployment assessment after the Phase 3 work is accepted.
 
@@ -215,6 +215,10 @@ The [local speech evaluation](VOICE_EVALUATION.md) reports word error rate, late
 ## Phase 4 CPU scene-understanding evaluation
 
 **Complete with owner approval.** Qwen3-VL-2B-Instruct answered eight visible questions and abstained on three unsupported questions in one CPU run over text-free synthetic scenes. A second evaluation on public photos and synthetic panels found four complete and three partial visible answers, plus two correct abstentions and one unsupported quantity. Both reports record scoring, provenance, runtime, and reproduction steps. [Fixed-choice evaluation](QWEN_VISION_EVALUATION.md) · [Open-ended evaluation](QWEN_OPEN_VISION_EVALUATION.md)
+
+## Phase 4 dashboard image questions
+
+**Implemented with owner approval.** The bilingual Image view accepts an explicit question with a reviewed photo or captured frame and displays a cancellable CPU result alongside it. The [dashboard evaluation](DASHBOARD_IMAGE_QUESTIONS_EVALUATION.md) records the live vision and OCR checks, response latency, chart abstention, and capture limitations.
 
 ## Phase 4 local engine diagnostics milestone
 
