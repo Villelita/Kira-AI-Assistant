@@ -64,7 +64,7 @@ const strings = {
     imageTab: "Imagen", imageFile: "Archivo de imagen", imageFileHelp: "PNG o JPG de hasta 5 MiB.",
     imageCapture: "Capturar ventana o pestaña", imageDiscard: "Descartar captura", imagePreview: "Vista previa de la captura",
     imageCaptureChoosing: "Elige una ventana o pestaña en el navegador.",
-    imageCaptureReady: "Revisa la captura y pulsa Leer imagen para extraer el texto.",
+    imageCaptureReady: "Revisa la captura antes de leerla o hacer una pregunta.",
     imageCaptureCancelled: "Captura cancelada o permiso denegado.",
     imageCaptureSurface: "Elige una ventana o pestaña para continuar.",
     imageCaptureUnavailable: "La captura requiere Edge o Chrome de escritorio. También puedes cargar un archivo.",
@@ -80,6 +80,16 @@ const strings = {
     imageTimeout: "La lectura tardó demasiado. Prueba con una imagen más pequeña.",
     imageBusy: "Kira está usando el motor local. Espera a que termine e inténtalo otra vez.",
     imageFailed: "No pude leer el texto de la imagen. Inténtalo otra vez.",
+    imageFilePreview: "Vista previa del archivo", imageQuestion: "Pregunta sobre la imagen",
+    imageQuestionPlaceholder: "Ej. ¿Qué utensilio está junto a la taza?",
+    imageAsk: "Preguntar sobre la imagen", imageStop: "Cancelar análisis", imageVisionAnswer: "Respuesta visual",
+    imageVisionHelp: "Experimental. Contrasta la respuesta con la imagen, sobre todo si contiene cifras.",
+    imageVisionLoading: "Analizando la imagen en este equipo. Puede tardar unos segundos…",
+    imageVisionStopping: "Cancelando el análisis…", imageVisionCancelled: "Análisis cancelado.",
+    imageQuestionInvalid: "Escribe una pregunta de hasta 400 caracteres.",
+    imageVisionUnavailable: "El modelo visual local todavía no está disponible.",
+    imageVisionTimeout: "El análisis tardó demasiado. Intenta otra vez.",
+    imageVisionFailed: "No pude analizar la imagen. Intenta otra vez.",
     newTask: "Nueva tarea", open: "Pendientes", overdue: "Vencidas", completed: "Completadas", focus: "Por atender",
     openBadge: "Pendiente", overdueBadge: "Vencida", completedBadge: "Completada",
     allTasks: "Ver tareas", latestMail: "Último correo",
@@ -174,7 +184,7 @@ const strings = {
     imageTab: "Image", imageFile: "Image file", imageFileHelp: "PNG or JPG up to 5 MiB.",
     imageCapture: "Capture window or tab", imageDiscard: "Discard capture", imagePreview: "Capture preview",
     imageCaptureChoosing: "Choose a window or tab in the browser.",
-    imageCaptureReady: "Review the capture and choose Read image to extract the text.",
+    imageCaptureReady: "Review the capture before reading it or asking a question.",
     imageCaptureCancelled: "Capture canceled or permission denied.",
     imageCaptureSurface: "Choose a window or tab to continue.",
     imageCaptureUnavailable: "Capture requires desktop Edge or Chrome. You can also upload a file.",
@@ -190,6 +200,16 @@ const strings = {
     imageTimeout: "Reading the image took too long. Try a smaller image.",
     imageBusy: "Kira is using the local engine. Wait for the current operation to finish and try again.",
     imageFailed: "Could not read the text in the image. Try again.",
+    imageFilePreview: "Image file preview", imageQuestion: "Question about the image",
+    imageQuestionPlaceholder: "E.g. What utensil is next to the cup?",
+    imageAsk: "Ask about the image", imageStop: "Cancel analysis", imageVisionAnswer: "Visual answer",
+    imageVisionHelp: "Experimental. Compare the answer with the image, especially if it includes numbers.",
+    imageVisionLoading: "Analyzing the image on this computer. This can take a moment…",
+    imageVisionStopping: "Canceling analysis…", imageVisionCancelled: "Analysis canceled.",
+    imageQuestionInvalid: "Enter a question up to 400 characters long.",
+    imageVisionUnavailable: "The local vision model is unavailable.",
+    imageVisionTimeout: "Image analysis took too long. Try again.",
+    imageVisionFailed: "Could not analyze the image. Try again.",
     newTask: "New task", open: "Pending", overdue: "Overdue", completed: "Completed", focus: "Needs attention",
     openBadge: "Pending", overdueBadge: "Overdue", completedBadge: "Completed",
     allTasks: "View tasks", latestMail: "Latest email",
@@ -264,7 +284,8 @@ const state = {
   chatImported: false, reminder: null,
   speech: null, speechLanguage: null, speechStatus: null,
   imageBusy: false, imageReady: false, imageStatus: null, imageLanguage: null,
-  imageCapture: null, imageSnapshot: null,
+  imageCapture: null, imageSnapshot: null, imageFileUrl: null,
+  imageRun: null, imageVisionStatus: null,
   diagnostics: { engines: null, busy: false, status: null, error: false },
   tasks: [], loadingTasks: true, taskError: null, taskBusy: false,
   gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null,
@@ -306,7 +327,8 @@ function notice(id, key, error = false) {
 }
 
 async function request(path, body, {
-  speechLanguage, voiceRun, imageLanguage, imageMime, signal, audio = false, stream = false, keepalive = false,
+  speechLanguage, voiceRun, imageLanguage, imageMime, imageRun, imageQuestion, signal,
+  audio = false, stream = false, keepalive = false,
 } = {}) {
   if (!sessionKey) {
     notice("session-notice", "session", true);
@@ -320,6 +342,8 @@ async function request(path, body, {
     if (speechLanguage) options.headers["X-Assistant-Speech-Language"] = speechLanguage;
     if (voiceRun) options.headers["X-Assistant-Voice-Run"] = voiceRun;
     if (imageLanguage) options.headers["X-Assistant-Image-Language"] = imageLanguage;
+    if (imageRun) options.headers["X-Assistant-Image-Run"] = imageRun;
+    if (imageQuestion) options.headers["X-Assistant-Image-Question"] = encodeURIComponent(imageQuestion);
     options.body = wav || imageMime ? body : JSON.stringify(body);
   }
   let response;
@@ -330,7 +354,7 @@ async function request(path, body, {
   }
   if (response.ok && stream) {
     if (!response.body || !response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) {
-      throw new Error("chatFailed");
+      throw new Error(typeof stream === "string" ? stream : "chatFailed");
     }
     return response.body;
   }
@@ -347,7 +371,10 @@ function setView(view, focusTab = false) {
     stopSpeech();
     if (state.chatAudio) stopChat();
   }
-  if (view !== "image" && state.view === "image") cancelImageCapture();
+  if (view !== "image" && state.view === "image") {
+    cancelImageCapture();
+    stopImageQuestion();
+  }
   state.view = view;
   for (const tab of tabs) {
     const selected = tab.dataset.view === view;
@@ -517,21 +544,31 @@ function openChatDraft(text) {
 
 function renderImage() {
   const file = byId("image-file");
-  const busy = state.imageBusy || Boolean(state.imageCapture);
+  const busy = state.imageBusy || Boolean(state.imageCapture || state.imageRun);
+  const hasImage = Boolean(file.files.length || state.imageSnapshot);
   file.disabled = busy;
   const selector = byId("image-language");
   selector.disabled = busy;
   selector.value = state.imageLanguage || language;
   byId("image-capture").disabled = busy;
-  byId("image-read").disabled = busy || (!file.files.length && !state.imageSnapshot);
+  byId("image-read").disabled = busy || !hasImage;
   byId("image-preview").hidden = !state.imageSnapshot;
   byId("image-discard").disabled = busy;
   byId("image-frame").firstElementChild?.setAttribute("aria-label", translate("imagePreview"));
+  byId("image-file-preview").alt = translate("imageFilePreview");
   byId("image-result").hidden = !state.imageReady;
   const status = byId("image-status");
   const detail = state.imageStatus;
   status.textContent = detail ? translate(detail.key) : "";
   status.classList.toggle("error", Boolean(detail?.error));
+  const question = byId("image-question");
+  question.disabled = busy;
+  byId("image-ask").disabled = busy || !hasImage || !question.value.trim();
+  byId("image-stop").hidden = !state.imageRun;
+  byId("image-stop").disabled = Boolean(state.imageRun?.stopRequested);
+  const vision = byId("image-vision-status");
+  vision.textContent = state.imageVisionStatus ? translate(state.imageVisionStatus.key) : "";
+  vision.classList.toggle("error", Boolean(state.imageVisionStatus?.error));
   renderChatControls();
 }
 
@@ -546,6 +583,27 @@ function discardImageSnapshot() {
   state.imageSnapshot = null;
   byId("image-frame").replaceChildren();
   clearImageResult();
+  clearImageAnswer();
+}
+
+function imageMime(file) {
+  return file.type || (/\.png$/i.test(file.name) ? "image/png" : /\.jpe?g$/i.test(file.name) ? "image/jpeg" : "");
+}
+
+function setFilePreview(file) {
+  const preview = byId("image-file-preview");
+  if (state.imageFileUrl) URL.revokeObjectURL(state.imageFileUrl);
+  state.imageFileUrl = file?.size > 0 && file.size <= maxImageBytes && ["image/png", "image/jpeg"].includes(imageMime(file))
+    ? URL.createObjectURL(file) : null;
+  preview.hidden = !state.imageFileUrl;
+  if (state.imageFileUrl) preview.src = state.imageFileUrl;
+  else preview.removeAttribute("src");
+}
+
+function clearImageAnswer() {
+  byId("image-answer").hidden = true;
+  byId("image-answer-text").textContent = "";
+  state.imageVisionStatus = null;
 }
 
 function cancelImageCapture() {
@@ -588,7 +646,7 @@ async function drawCaptureFrame(track, signal) {
 }
 
 async function captureImage() {
-  if (state.imageBusy || state.imageCapture) return;
+  if (state.imageBusy || state.imageCapture || state.imageRun) return;
   if (!navigator.mediaDevices?.getDisplayMedia || typeof globalThis.ImageCapture !== "function") {
     state.imageStatus = { key: "imageCaptureUnavailable", error: true };
     renderImage();
@@ -624,9 +682,11 @@ async function captureImage() {
     if (!blob?.size) throw new Error("imageCaptureFailed");
     if (blob.size > maxImageBytes) throw new Error("imageTooLarge");
     byId("image-file").value = "";
+    setFilePreview(null);
     byId("image-frame").replaceChildren(canvas);
     state.imageSnapshot = blob;
     clearImageResult();
+    clearImageAnswer();
     state.imageStatus = { key: "imageCaptureReady" };
   } catch (error) {
     if (!capture.signal.aborted) {
@@ -643,8 +703,8 @@ async function captureImage() {
 async function readImage(event) {
   event.preventDefault();
   const file = state.imageSnapshot || byId("image-file").files[0];
-  if (!file || state.imageBusy || state.imageCapture) return;
-  const type = file.type || (/\.png$/i.test(file.name) ? "image/png" : /\.jpe?g$/i.test(file.name) ? "image/jpeg" : "");
+  if (!file || state.imageBusy || state.imageCapture || state.imageRun) return;
+  const type = imageMime(file);
   const field = byId("image-text");
   clearImageResult();
   if (file.size > maxImageBytes || !file.size || !["image/png", "image/jpeg"].includes(type)) {
@@ -667,6 +727,75 @@ async function readImage(event) {
     state.imageStatus = { key, error: true };
   } finally {
     state.imageBusy = false;
+    renderImage();
+  }
+}
+
+async function cancelImageQuestion(run) {
+  if (!run.started || run.cancelSent) return;
+  run.cancelSent = true;
+  try {
+    await request("/api/image/cancel", { id: run.id }, { keepalive: true });
+  } catch {
+    run.controller.abort();
+  }
+}
+
+function stopImageQuestion() {
+  const run = state.imageRun;
+  if (!run || run.stopRequested) return;
+  run.stopRequested = true;
+  state.imageVisionStatus = { key: "imageVisionStopping" };
+  renderImage();
+  void cancelImageQuestion(run);
+}
+
+async function askImage(event) {
+  event.preventDefault();
+  if (byId("image-ask").disabled) return;
+  const file = state.imageSnapshot || byId("image-file").files[0];
+  const mime = imageMime(file);
+  const question = byId("image-question").value.trim();
+  clearImageAnswer();
+  if (!file.size || file.size > maxImageBytes || !["image/png", "image/jpeg"].includes(mime)) {
+    state.imageVisionStatus = { key: file.size > maxImageBytes ? "imageTooLarge" : "imageInvalid", error: true };
+    renderImage();
+    return;
+  }
+  const run = { id: crypto.randomUUID().replaceAll("-", ""), controller: new AbortController(), language };
+  state.imageRun = run;
+  state.imageVisionStatus = { key: "imageVisionLoading" };
+  renderImage();
+  try {
+    const stream = await request("/api/image/ask", file, {
+      imageMime: mime, imageLanguage: run.language, imageRun: run.id, imageQuestion: question,
+      stream: "imageVisionFailed", signal: run.controller.signal,
+    });
+    for await (const result of readEvents(stream, "imageVisionFailed")) {
+      if (!run.started && result.type === "started") {
+        run.started = true;
+        if (run.stopRequested) void cancelImageQuestion(run);
+      } else if (run.started && (result.type === "cancelled" || result.type === "done")) {
+        if (run.stopRequested || result.type === "cancelled") {
+          state.imageVisionStatus = { key: "imageVisionCancelled" };
+        } else {
+          if (typeof result.text !== "string" || !result.text.trim()) throw new Error("imageVisionFailed");
+          const answer = byId("image-answer-text");
+          answer.textContent = result.text;
+          answer.lang = run.language;
+          byId("image-answer").hidden = false;
+          state.imageVisionStatus = null;
+        }
+        return;
+      } else {
+        throw new Error(result.type === "error" ? result.error : "imageVisionFailed");
+      }
+    }
+  } catch (error) {
+    const key = Object.hasOwn(strings[language], error.message) ? error.message : "imageVisionFailed";
+    state.imageVisionStatus = run.stopRequested ? { key: "imageVisionCancelled" } : { key, error: true };
+  } finally {
+    state.imageRun = null;
     renderImage();
   }
 }
@@ -756,51 +885,54 @@ function stopChat() {
   void cancelChat(run);
 }
 
-async function readChatReply(body, run) {
+async function* readEvents(body, failure) {
   const reader = body.pipeThrough(new TextDecoderStream("utf-8", { fatal: true })).getReader();
   let pending = "";
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) throw new Error("chatFailed");
+      if (done) throw new Error(failure);
       const lines = (pending + value).split("\n");
       pending = lines.pop();
-      for (const line of lines) {
-        const event = JSON.parse(line);
-        if (!run.started) {
-          if (event.type !== "started") throw new Error("chatFailed");
-          run.started = true;
-          if (run.stopRequested) void cancelChat(run);
-        } else if (event.type === "delta" && typeof event.text === "string") {
-          if (!run.stopRequested) {
-            state.chatPreview += event.text;
-            renderChatPreview();
-          }
-        } else if (event.type === "audio" && typeof event.wav === "string") {
-          if (!run.stopRequested) await scheduleChatAudio(run.audio, event.wav);
-        } else if (event.type === "text_done") {
-          run.textFinished = true;
-          if (!run.stopRequested && state.chatAudio === run.audio) {
-            state.chatStatus = { key: "chatAudioFinishing" };
-            renderChatControls();
-          }
-        } else if (event.type === "speech_error") {
-          if (!run.stopRequested && state.chatAudio === run.audio) {
-            const key = Object.hasOwn(strings[language], event.error) ? event.error : "speechFailed";
-            showChatAudioError(key);
-          }
-        } else if (event.type === "done" && typeof event.text === "string" && event.text.trim()) {
-          return event.text;
-        } else if (event.type === "cancelled") {
-          return null;
-        } else {
-          throw new Error(event.type === "error" ? event.error || "chatFailed" : "chatFailed");
-        }
-      }
+      for (const line of lines) yield JSON.parse(line);
     }
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
+  }
+}
+
+async function readChatReply(body, run) {
+  for await (const event of readEvents(body, "chatFailed")) {
+    if (!run.started) {
+      if (event.type !== "started") throw new Error("chatFailed");
+      run.started = true;
+      if (run.stopRequested) void cancelChat(run);
+    } else if (event.type === "delta" && typeof event.text === "string") {
+      if (!run.stopRequested) {
+        state.chatPreview += event.text;
+        renderChatPreview();
+      }
+    } else if (event.type === "audio" && typeof event.wav === "string") {
+      if (!run.stopRequested) await scheduleChatAudio(run.audio, event.wav);
+    } else if (event.type === "text_done") {
+      run.textFinished = true;
+      if (!run.stopRequested && state.chatAudio === run.audio) {
+        state.chatStatus = { key: "chatAudioFinishing" };
+        renderChatControls();
+      }
+    } else if (event.type === "speech_error") {
+      if (!run.stopRequested && state.chatAudio === run.audio) {
+        const key = Object.hasOwn(strings[language], event.error) ? event.error : "speechFailed";
+        showChatAudioError(key);
+      }
+    } else if (event.type === "done" && typeof event.text === "string" && event.text.trim()) {
+      return event.text;
+    } else if (event.type === "cancelled") {
+      return null;
+    } else {
+      throw new Error(event.type === "error" ? event.error || "chatFailed" : "chatFailed");
+    }
   }
 }
 
@@ -1506,7 +1638,9 @@ byId("voice-cancel").addEventListener("click", cancelCapture);
 byId("voice-review").addEventListener("click", () => openChatDraft(state.transcript?.text || ""));
 byId("image-file").addEventListener("change", () => {
   discardImageSnapshot();
+  setFilePreview(byId("image-file").files[0]);
   clearImageResult();
+  clearImageAnswer();
   renderImage();
 });
 byId("image-capture").addEventListener("click", captureImage);
@@ -1519,6 +1653,12 @@ byId("image-language").addEventListener("change", (event) => {
   state.imageLanguage = event.target.value;
 });
 byId("image-form").addEventListener("submit", readImage);
+byId("image-question-form").addEventListener("submit", askImage);
+byId("image-question").addEventListener("input", () => {
+  clearImageAnswer();
+  renderImage();
+});
+byId("image-stop").addEventListener("click", stopImageQuestion);
 byId("image-text").addEventListener("input", renderChatControls);
 byId("image-chat").addEventListener("click", () => {
   const text = byId("image-text");
@@ -1573,7 +1713,11 @@ window.addEventListener("pagehide", () => {
   stopChatAudio();
   cancelCapture();
   cancelImageCapture();
+  stopImageQuestion();
   discardImageSnapshot();
+  byId("image-file").value = "";
+  setFilePreview(null);
+  clearImageAnswer();
   renderImage();
 });
 byId("task-filter").addEventListener("change", renderTasks);

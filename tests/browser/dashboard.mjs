@@ -23,6 +23,7 @@ from src.assistant.dashboard import main
 from src.assistant.diagnostics import diagnose
 from src.assistant.gmail import InboxEntry
 from src.assistant.image_ocr import LocalImageOcr
+from src.assistant.image_vision import LocalImageVision
 from src.assistant.llama import LocalLlamaCompletion
 from src.assistant.speech import LocalSpeech, SpeechError, _pcm_wav
 from src.assistant.voice import LocalWhisper, VoiceError, _audio_frames
@@ -84,6 +85,18 @@ def recognize_image(data, mime, language):
     assert language == "en" and mime == "image/jpeg" and data[:3].hex() == "ffd8ff"
     return "Your appointment is on Tuesday at 9:30 AM."
 
+real_vision = LocalImageVision.answer
+
+def answer_image(self, data, mime, question, language, *, cancel):
+    if environ.get("DASHBOARD_VISION_FIXTURES"):
+        return real_vision(self, data, mime, question, language, cancel=cancel)
+    assert data[:4].hex() == "89504e47" and mime == "image/png"
+    if question == "Cancelar":
+        assert cancel.wait(5)
+        raise GenerationCancelled
+    assert language == "es"
+    return "<strong>Confirmación de reunión</strong>"
+
 def diagnose_fixture(_voice, _speech, _image, *, run):
     if environ.get("DASHBOARD_REAL_DIAGNOSTICS"):
         return diagnose(LocalWhisper(), LocalSpeech(), LocalImageOcr(), run=run)
@@ -100,6 +113,7 @@ with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"),
      patch("src.assistant.dashboard.LocalLlamaCompletion") as chat, \\
      patch("src.assistant.dashboard.LocalSpeech") as speech, \\
      patch("src.assistant.dashboard.LocalImageOcr") as image_ocr, \\
+     patch.object(LocalImageVision, "answer", answer_image), \\
      patch("src.assistant.dashboard.diagnose", side_effect=diagnose_fixture):
     inbox.return_value.list_recent.return_value = [
         InboxEntry("test-message", "sender@example.invalid", subject, datetime(2026, 12, 8, tzinfo=UTC)),
@@ -133,7 +147,7 @@ async function until(check, description, timeout = 8000) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-test("local dashboard voice, chat, supervised reminders, OCR, diagnostics, Tasks and Gmail", { timeout: 235000 }, async (context) => {
+test("local dashboard voice, chat, supervised reminders, OCR, image questions, diagnostics, Tasks and Gmail", { timeout: 235000 }, async (context) => {
   const browser = process.env.DASHBOARD_BROWSER || [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -143,6 +157,7 @@ test("local dashboard voice, chat, supervised reminders, OCR, diagnostics, Tasks
   const realChat = Boolean(process.env.DASHBOARD_REAL_CHAT);
   const realSpeech = Boolean(process.env.DASHBOARD_REAL_SPEECH);
   const ocrFixtures = process.env.DASHBOARD_OCR_FIXTURES;
+  const visionFixtures = process.env.DASHBOARD_VISION_FIXTURES;
   const nativeCapture = process.env.DASHBOARD_NATIVE_CAPTURE === "tab";
   const realDiagnostics = Boolean(process.env.DASHBOARD_REAL_DIAGNOSTICS);
   const captureTitle = `Kira synthetic notice ${process.pid}`;
@@ -754,6 +769,45 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
     assert.match(actualCaptureText, /Confirmación de reunión/);
   }
   assert.equal(ocrRequestCount(), ocrBeforeCapture + 1);
+  const visionRequests = () => requests.filter((path) => path === "/api/image/ask").length;
+  const beforeVision = visionRequests();
+  assert.equal(beforeVision, 0);
+  async function startImageQuestion(question) {
+    await evaluate(`(() => {
+      const field = document.getElementById('image-question');
+      field.value = ${JSON.stringify(question)};
+      field.dispatchEvent(new Event('input'));
+    })()`);
+    await until(() => evaluate("!document.getElementById('image-ask').disabled"), "available image question");
+    const start = performance.now();
+    await click("image-ask");
+    return start;
+  }
+
+  async function waitForVision(expected, description) {
+    await until(async () => {
+      assert.ok(!await evaluate("state.imageVisionStatus?.error"), await content("image-vision-status"));
+      return expected.test(await content("image-answer-text"));
+    }, description, 95000);
+  }
+
+  const captureQuestion = await startImageQuestion("¿Qué encabezado se ve?");
+  await waitForVision(/confirmaci[oó]n de reuni[oó]n/i, "answer from captured image");
+  if (visionFixtures) context.diagnostic(`Captured image to answer: ${((performance.now() - captureQuestion) / 1000).toFixed(2)} s.`);
+  assert.equal(await evaluate("document.querySelector('#image-answer-text strong')"), null);
+  assert.equal(await evaluate("document.getElementById('image-preview').hidden"), false);
+  assert.equal(visionRequests(), beforeVision + 1);
+
+  await startImageQuestion(visionFixtures ? "Describe lo que ves." : "Cancelar");
+  await until(() => evaluate("state.imageRun?.started"), "accepted image run", 5000);
+  if (visionFixtures) await delay(300);
+  const cancelStarted = performance.now();
+  await click("image-stop");
+  await until(async () => (await content("image-vision-status")).includes("Análisis cancelado"), "cancelled image analysis");
+  if (visionFixtures) context.diagnostic(`Cancel analysis to acknowledgement: ${((performance.now() - cancelStarted) / 1000).toFixed(2)} s.`);
+  assert.equal(await content("image-answer-text"), "");
+  assert.equal(await evaluate("!document.getElementById('image-ask').disabled"), true);
+
   await click("tab-chat");
   await draft("");
   await click("tab-image");
@@ -776,6 +830,20 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   assert.equal(await evaluate("document.querySelector('#image-preview').hidden"), true);
   assert.equal(await evaluate("document.querySelector('#image-read').disabled"), false);
   assert.equal(ocrRequestCount(), ocrBeforeCapture + 1);
+
+  if (visionFixtures) {
+    await send("DOM.setFileInputFiles", { files: [resolve(visionFixtures, "chelsea.png")], nodeId });
+    await until(() => evaluate("document.getElementById('image-file-preview').naturalWidth === 451"), "uploaded photograph preview");
+    const photoQuestion = await startImageQuestion("¿Qué animal aparece?");
+    await waitForVision(/gato/i, "answer from uploaded photograph");
+    context.diagnostic(`Uploaded photo to answer: ${((performance.now() - photoQuestion) / 1000).toFixed(2)} s.`);
+    await send("DOM.setFileInputFiles", { files: [resolve(visionFixtures, "chart-center.png")], nodeId });
+    assert.equal(await content("image-answer-text"), "");
+    const chartQuestion = await startImageQuestion("¿Cuántas unidades exactas representa la barra del Centro?");
+    await waitForVision(/no puedo verificar un valor num[eé]rico exacto/i, "abstention on chart without a scale");
+    assert.doesNotMatch(await content("image-answer-text"), /\d/);
+    context.diagnostic(`Unscaled chart to abstention: ${((performance.now() - chartQuestion) / 1000).toFixed(2)} s.`);
+  }
 
   await evaluate(`document.getElementById('tab-home').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))`);
   assert.deepEqual(await evaluate(`[document.activeElement.id, document.getElementById('view-tasks').hidden, document.getElementById('tab-home').tabIndex]`), ["tab-tasks", false, -1]);

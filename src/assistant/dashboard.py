@@ -19,6 +19,7 @@ from secrets import token_urlsafe
 from threading import Event, Lock
 from typing import Any
 from unicodedata import category
+from urllib.parse import unquote
 
 from .chat import ContextBudgetExceeded, GenerationCancelled, InferenceError, InferenceUnavailable, Turn, respond
 from .commitments import Candidate, MAX_CANDIDATES, extract_mail_commitments
@@ -26,6 +27,7 @@ from .diagnostics import diagnose
 from .gmail import GMAIL_READ_SCOPE, MAX_INBOX_RESULTS, GmailError, GmailInbox, authorize_gmail
 from .gmail_tasks import gmail_task_title, save_gmail_task, suggested_deadline
 from .image_ocr import MAX_IMAGE_BYTES, OCR_FORMATS, OCR_LANGUAGES, ImageOcrError, LocalImageOcr
+from .image_vision import MAX_QUESTION_CHARS, ImageVisionError, LocalImageVision
 from .knowledge import KnowledgeError
 from .live_voice import LiveVoice, voice_run_id
 from .llama import LOCAL_ROOT, LOOPBACK, LocalLlamaCompletion
@@ -54,12 +56,14 @@ _CHAT_TURNS = 3
 _CHAT_PROMPT_CHARS = 1500
 _CHAT_REPLY_CHARS = 4096
 _TASK_ID = re.compile(r"[0-9a-f]{32}")
-_CHAT_RUN_ID = re.compile(r"[0-9a-f]{32}")
+_RUN_ID = re.compile(r"[0-9a-f]{32}")
 _SESSION_HEADER = "X-Assistant-Session"
 _SPEECH_LANGUAGE_HEADER = "X-Assistant-Speech-Language"
 _VOICE_RUN_HEADER = "X-Assistant-Voice-Run"
 _IMAGE_LANGUAGE_HEADER = "X-Assistant-Image-Language"
-_CONTENT_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+_IMAGE_RUN_HEADER = "X-Assistant-Image-Run"
+_IMAGE_QUESTION_HEADER = "X-Assistant-Image-Question"
+_CONTENT_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src blob:; "
                    "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 
 
@@ -108,7 +112,7 @@ def _chat_input(payload: dict) -> tuple[str, list[Turn]]:
 
 def _chat_run_id(payload: dict) -> str:
     run_id = payload.get("id")
-    if not isinstance(run_id, str) or not _CHAT_RUN_ID.fullmatch(run_id):
+    if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
         raise PanelError(HTTPStatus.BAD_REQUEST, "chatInvalid")
     return run_id
 
@@ -132,11 +136,14 @@ class Dashboard:
         self.voice = LocalWhisper()
         self.speech = LocalSpeech()
         self.image_ocr = LocalImageOcr()
+        self.image_vision = LocalImageVision(self.image_ocr)
         self.reminder_actions = ReminderActions(database)
         self._inference_lock = Lock()
         self.live_voice = LiveVoice(self.transcribe)
         self._chat_lock = Lock()
         self._active_chat: tuple[str, Event] | None = None
+        self._image_lock = Lock()
+        self._active_image: tuple[str, Event] | None = None
         self._gmail_lock = Lock()
         self._inbox: GmailInbox | None = None
         self._messages: list[dict] = []
@@ -215,6 +222,41 @@ class Dashboard:
             return {"text": _run_chat(prompt, turns, lambda _: None)}
         finally:
             self._inference_lock.release()
+
+    def ask_image(
+        self, content: bytes, mime: str, question: str, language: str, run_id: str, start: Callable[[], None],
+    ) -> dict:
+        if not self._inference_lock.acquire(blocking=False):
+            raise PanelError(HTTPStatus.CONFLICT, "imageBusy")
+        cancel = Event()
+        with self._image_lock:
+            self._active_image = (run_id, cancel)
+        try:
+            start()
+            try:
+                text = self.image_vision.answer(content, mime, question, language, cancel=cancel)
+                terminal = {"type": "done", "text": text}
+            except GenerationCancelled:
+                terminal = {"type": "cancelled"}
+            except ImageVisionError as error:
+                terminal = {"type": "error", "error": str(error)}
+        finally:
+            with self._image_lock:
+                cancelled = cancel.is_set()
+                self._active_image = None
+            self._inference_lock.release()
+        return {"type": "cancelled"} if cancelled else terminal
+
+    def cancel_image(self, payload: dict) -> dict:
+        run_id = payload.get("id")
+        if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
+            raise PanelError(HTTPStatus.BAD_REQUEST, "imageQuestionInvalid")
+        with self._image_lock:
+            active = self._active_image
+            if active is None or active[0] != run_id:
+                return {"cancelled": False}
+            active[1].set()
+            return {"cancelled": True}
 
     def stream_chat(self, payload: dict, start: Callable[[], None], emit: Callable[[dict], None]) -> dict:
         prompt, turns = _chat_input(payload)
@@ -427,14 +469,14 @@ class _DashboardRequest(BaseHTTPRequestHandler):
         self._begin_response(status, mime, len(data))
         self.wfile.write(data)
 
-    def _chat_event(self, event: dict) -> None:
+    def _write_event(self, event: dict) -> None:
         self.wfile.write((json.dumps(event, ensure_ascii=True) + "\n").encode("utf-8"))
         self.wfile.flush()
 
-    def _begin_chat_stream(self) -> None:
+    def _begin_event_stream(self) -> None:
         self.close_connection = True
         self._begin_response(HTTPStatus.OK, "application/x-ndjson; charset=utf-8")
-        self._chat_event({"type": "started"})
+        self._write_event({"type": "started"})
 
     def _json(self, status: HTTPStatus, payload: dict) -> None:
         data = json.dumps(payload, ensure_ascii=True).encode("utf-8")
@@ -472,6 +514,26 @@ class _DashboardRequest(BaseHTTPRequestHandler):
             raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest")
         return data
 
+    def _ask_image(self) -> None:
+        languages = self.headers.get_all(_IMAGE_LANGUAGE_HEADER) or []
+        runs = self.headers.get_all(_IMAGE_RUN_HEADER) or []
+        questions = self.headers.get_all(_IMAGE_QUESTION_HEADER) or []
+        mime = self.headers.get_content_type()
+        if (len(languages) != 1 or languages[0] not in OCR_LANGUAGES or mime not in OCR_FORMATS
+                or len(runs) != 1 or not _RUN_ID.fullmatch(runs[0])):
+            raise PanelError(HTTPStatus.BAD_REQUEST, "imageInvalid")
+        if len(questions) != 1 or len(questions[0]) > MAX_QUESTION_CHARS * 12 or not questions[0].isascii():
+            raise PanelError(HTTPStatus.BAD_REQUEST, "imageQuestionInvalid")
+        try:
+            question = unquote(questions[0], errors="strict").strip()
+        except UnicodeError:
+            raise PanelError(HTTPStatus.BAD_REQUEST, "imageQuestionInvalid") from None
+        if not question or len(question) > MAX_QUESTION_CHARS:
+            raise PanelError(HTTPStatus.BAD_REQUEST, "imageQuestionInvalid")
+        answer = self.server.panel.ask_image(self._read_body(mime, MAX_IMAGE_BYTES), mime, question,
+                                             languages[0], runs[0], self._begin_event_stream)
+        self._write_event(answer)
+
     def _dispatch(self) -> None:
         self._authorize_request()
         panel = self.server.panel
@@ -505,6 +567,12 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 image = self._read_body(mime, MAX_IMAGE_BYTES)
                 self._json(HTTPStatus.OK, panel.recognize_image(image, mime, languages[0]))
                 return
+            if self.path == "/api/image/ask":
+                self._ask_image()
+                return
+            if self.path == "/api/image/cancel":
+                self._json(HTTPStatus.OK, panel.cancel_image(self._read_json()))
+                return
             if self.path == "/api/speech/synthesize":
                 self._send(HTTPStatus.OK, panel.synthesize(self._read_json(MAX_SPEECH_REQUEST_BYTES)), "audio/wav")
                 return
@@ -512,8 +580,8 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, panel.chat(self._read_json(_MAX_CHAT_BYTES)))
                 return
             if self.path == "/api/chat/stream":
-                terminal = panel.stream_chat(self._read_json(_MAX_CHAT_BYTES), self._begin_chat_stream, self._chat_event)
-                self._chat_event(terminal)
+                terminal = panel.stream_chat(self._read_json(_MAX_CHAT_BYTES), self._begin_event_stream, self._write_event)
+                self._write_event(terminal)
                 return
             if self.path == "/api/chat/cancel":
                 self._json(HTTPStatus.OK, panel.cancel_chat(self._read_json()))
