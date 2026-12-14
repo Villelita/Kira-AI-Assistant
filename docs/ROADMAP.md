@@ -15,7 +15,7 @@ Production and research share this roadmap. Each milestone is independently test
 
 The owner directed the project to finish Phase 4, return to the remaining Phase 3 work, and then begin Phase 5. This is the order for the remaining work. Existing milestones retain their individual acceptance evidence. [Decision log](DECISIONS.md)
 
-1. **Phase 4.** The supervised Chat reminder and live microphone transcription have passed their [reminder](CHAT_REMINDER_EVALUATION.md) and [live transcription](VOICE_EVALUATION.md#live-transcription) checks. Next, evaluate scene understanding on explicitly selected images on the current hardware. Finish the real Windows window capture check by comparing the visible OCR output with the synthetic Notepad reference. The owner reported seeing the preview, and the text comparison remains pending.
+1. **Phase 4.** The supervised Chat reminder and live microphone transcription have passed their [reminder](CHAT_REMINDER_EVALUATION.md) and [live transcription](VOICE_EVALUATION.md#live-transcription) checks. The [first CPU scene-understanding evaluation](QWEN_VISION_EVALUATION.md) is complete. Dashboard integration of scene understanding is pending its own design and approval. Finish the real Windows window capture check by comparing the visible OCR output with the synthetic Notepad reference. The owner reported seeing the preview, and the text comparison remains pending.
 2. **Phase 3.** Finish calendar and appointment workflows, permission-scoped web and MCP tools, and explicitly authorized Gmail sending. The local reminder, task, commitment extraction, and Gmail read and draft milestones already have their own evidence.
 3. **Phase 5.** Begin telephony and consent workflows, predictive analytics and Power BI monitoring, and the 24/7 deployment assessment after the Phase 3 work is accepted.
 
@@ -211,6 +211,10 @@ The [local speech evaluation](VOICE_EVALUATION.md) reports word error rate, late
 ## Phase 4 window and tab capture milestone
 
 **Implemented with owner approval.** The Image tab lets the owner choose a window or tab through the browser, preview one frame after sharing ends, and explicitly submit it to local OCR. The [capture evaluation](IMAGE_OCR_EVALUATION.md#window-and-tab-capture) covers the approved-source check, cancellation, release of the media stream, and the path to a reviewed Chat draft.
+
+## Phase 4 CPU scene-understanding evaluation
+
+**Complete with owner approval.** Qwen3-VL-2B-Instruct answered eight visible questions and abstained on three unsupported questions in one CPU run over text-free synthetic scenes. The [evaluation](QWEN_VISION_EVALUATION.md) records scoring, model provenance, wall time, peak working set, and reproduction steps. Real images and open-ended descriptions remain to be evaluated for a dashboard workflow.
 
 ## Phase 4 local engine diagnostics milestone
 

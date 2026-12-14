@@ -110,3 +110,7 @@ Edge 159.0.4402.55 resolves local times with the browser's time-zone data, and C
 ## Phase 4 live transcription
 
 On the Intel Core i5-12500H, Edge 159.0.4402.55 displayed the first Whisper partial after 3.96 seconds and the final transcript after 1.95 seconds from Stop on the simulated Spanish input. The runtime used six CPU threads and a fresh process for each decode. A separate native cancellation probe released the inference slot after 2.8 ms. Peak working set remains unmeasured. [Live transcription evaluation](VOICE_EVALUATION.md#live-transcription)
+
+## Phase 4 Qwen3-VL CPU evaluation
+
+The verified Qwen3-VL-2B-Instruct Q4_K_M model and Q8_0 visual companion total 1.45 GiB on disk. In eleven fresh-process runs on the Intel Core i5-12500H, llama.cpp `b13045` used six CPU threads, a 2,048-token context, a 1,024-token image budget, and zero GPU offload. Median elapsed time was 33.802 seconds (32.863–34.525 seconds), with a maximum native process working set of 2,769.9 MiB. These measurements include startup for each question. [Qwen vision evaluation](QWEN_VISION_EVALUATION.md)
