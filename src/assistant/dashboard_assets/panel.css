@@ -213,9 +213,12 @@ dialog strong { display: block; margin-top: 13px; overflow-wrap: anywhere; }
 dialog .muted { margin-top: 5px; }
 .dialog-actions { justify-content: flex-end; margin-top: 17px; }
 dialog .notice { margin: 9px 0 0; }
-.reminder-fields { display: grid; gap: 6px; min-width: 0; }
+.schedule-fields { display: grid; gap: 6px; min-width: 0; }
 #reminder-preview-time { display: block; margin-top: 5px; color: var(--muted); }
-.reminder-status.error { color: var(--warning); }
+.schedule-status.error { color: var(--warning); }
+.appointment-details { display: grid; gap: 8px; margin: 10px 0 0; }
+.appointment-details dt { color: var(--muted); font-size: .8rem; }
+.appointment-details dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 
 @container (max-width: 515px) {
   .columns { grid-template-columns: minmax(0, 1fr); }

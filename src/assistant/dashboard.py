@@ -50,6 +50,7 @@ _ASSETS = {
     "/panel.js": ("panel.js", "text/javascript; charset=utf-8"),
     "/calendar-view.js": ("calendar-view.js", "text/javascript; charset=utf-8"),
     "/reminder-draft.js": ("reminder-draft.js", "text/javascript; charset=utf-8"),
+    "/appointment-draft.js": ("appointment-draft.js", "text/javascript; charset=utf-8"),
     "/voice-capture.js": ("voice-capture.js", "text/javascript; charset=utf-8"),
 }
 _MAX_REQUEST_BYTES = 8192

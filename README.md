@@ -45,6 +45,10 @@ Enable the Google Calendar API in the Cloud project that owns your existing desk
 
 Choose **Today** or **This week**, or type `¿Qué tengo hoy?` or `¿Qué citas tengo esta semana?` in **Chat**. Typed calendar questions open the schedule in **Calendar**. The week runs Monday through Sunday in the browser's time zone.
 
+### Draft an appointment from Chat
+
+Type a direct Spanish request such as `Agenda una revisión el viernes a las 11:00 por 30 minutos`. Kira shows an editable local preview with the title, start, end, duration, and time zone. Enter a time with minutes or specify a.m. or p.m. when Kira asks for clarification. Choose **Edit** to revise the fields or **Discard draft** to close the preview. Calendar consent is needed for the separate live agenda workflow. [Appointment draft evaluation](docs/APPOINTMENT_DRAFT_EVALUATION.md)
+
 ### Listen to a chat reply
 
 From the project root, use the existing `.venv` and install the optional speech engine and verified model.

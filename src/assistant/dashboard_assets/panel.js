@@ -48,6 +48,17 @@ const strings = {
     reminderPast: "Elige una hora futura.", reminderConfirmation: "Confirma el recordatorio para guardarlo.",
     reminderReviewExpired: "La revisión venció o cambió. Revisa el recordatorio otra vez.",
     reminderSaved: "Recordatorio guardado.", reminderAlreadySaved: "El recordatorio ya estaba guardado.",
+    appointmentHeading: "Borrador de cita", appointmentScope: "Vista previa local",
+    appointmentLabel: "Título de la cita", appointmentDateLabel: "Fecha", appointmentTimeLabel: "Hora de inicio",
+    appointmentDurationLabel: "Duración en minutos", appointmentStarts: "Inicio", appointmentEnds: "Fin",
+    appointmentLength: "Duración", appointmentTimezone: "Zona horaria", appointmentDiscard: "Descartar borrador",
+    appointmentMeridiem: "Aclara si la hora es a. m. o p. m. en el campo de inicio.",
+    appointmentAlternatives: "Elige una sola fecha, hora y duración para la cita.",
+    appointmentTitle: "Escribe un título de hasta 240 caracteres.",
+    appointmentDate: "Elige una fecha válida para la cita.",
+    appointmentTime: "Elige una fecha y hora local válidas que correspondan a un solo instante.",
+    appointmentPast: "Elige una hora de inicio futura.",
+    appointmentDuration: "Indica una duración de 1 a 1,440 minutos.",
     chatVoiceBusy: "Termina o cancela la grabación antes de enviar.",
     chatInvalid: "Escribe un mensaje de hasta 1500 caracteres.",
     chatContext: "El mensaje supera el contexto del modelo. Acórtalo e inténtalo de nuevo.",
@@ -184,6 +195,17 @@ const strings = {
     reminderPast: "Choose a future time.", reminderConfirmation: "Confirm the reminder to save it.",
     reminderReviewExpired: "The review expired or changed. Review the reminder again.",
     reminderSaved: "Reminder saved.", reminderAlreadySaved: "The reminder was already saved.",
+    appointmentHeading: "Appointment draft", appointmentScope: "Local preview",
+    appointmentLabel: "Appointment title", appointmentDateLabel: "Date", appointmentTimeLabel: "Start time",
+    appointmentDurationLabel: "Duration in minutes", appointmentStarts: "Starts", appointmentEnds: "Ends",
+    appointmentLength: "Duration", appointmentTimezone: "Time zone", appointmentDiscard: "Discard draft",
+    appointmentMeridiem: "Choose a.m. or p.m. in the start time field.",
+    appointmentAlternatives: "Choose one date, time, and duration for the appointment.",
+    appointmentTitle: "Enter a title of up to 240 characters.",
+    appointmentDate: "Choose a valid date for the appointment.",
+    appointmentTime: "Choose a valid local date and time that refers to one instant.",
+    appointmentPast: "Choose a future start time.",
+    appointmentDuration: "Enter a duration of 1 to 1,440 minutes.",
     chatVoiceBusy: "Finish or cancel the recording before sending.",
     chatInvalid: "Enter a message of up to 1,500 characters.",
     chatContext: "The message exceeds the model’s context. Shorten it and try again.",
@@ -280,6 +302,7 @@ const textNodes = document.querySelectorAll("[data-text]");
 const tabs = [...document.querySelectorAll("[data-view]")];
 const dialog = byId("save-dialog");
 const reminderDialog = byId("reminder-dialog");
+const appointmentDialog = byId("appointment-dialog");
 const maxImageBytes = 5 * 1024 * 1024;
 const maxImageSide = 4096;
 const maxImagePixels = 12_000_000;
@@ -313,7 +336,7 @@ let language = readStorage("localStorage", "assistant-language") === "en" ? "en"
 const state = {
   view: "home", voiceStage: "idle", voiceError: null, transcript: null, capture: null,
   chatTurns: [], chatRun: null, chatStatus: null, chatPreview: "", chatAudio: null,
-  chatImported: false, reminder: null,
+  chatImported: false, reminder: null, appointment: null,
   speech: null, speechLanguage: null, speechStatus: null,
   imageBusy: false, imageReady: false, imageStatus: null, imageLanguage: null,
   imageCapture: null, imageSnapshot: null, imageFileUrl: null,
@@ -345,7 +368,8 @@ function displayDate(value) {
 }
 
 function renderNotices() {
-  for (const id of ["session-notice", "task-notice", "gmail-notice", "calendar-notice", "confirm-notice", "reminder-status"]) {
+  for (const id of ["session-notice", "task-notice", "gmail-notice", "calendar-notice", "confirm-notice",
+    "reminder-status", "appointment-status"]) {
     const node = byId(id);
     const detail = state.notices[id];
     node.hidden = !detail;
@@ -1075,6 +1099,61 @@ async function finishReminder(action) {
   }
 }
 
+function renderAppointment() {
+  const review = state.appointment?.review;
+  const locale = language === "es" ? "es-MX" : "en-US";
+  const zone = review?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const formatter = new Intl.DateTimeFormat(locale, {
+    year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+    timeZone: zone, timeZoneName: "shortOffset",
+  });
+  byId("appointment-zone").textContent = zone;
+  byId("appointment-fields").hidden = Boolean(review);
+  byId("appointment-reviewed").hidden = !review;
+  byId("appointment-review").hidden = Boolean(review);
+  byId("appointment-edit").hidden = !review;
+  byId("appointment-preview-title").textContent = review?.title || "";
+  byId("appointment-preview-zone").textContent = review?.zone || "";
+  byId("appointment-length").textContent = review
+    ? new Intl.NumberFormat(locale, { style: "unit", unit: "minute", unitDisplay: "long" }).format(review.duration) : "";
+  for (const key of ["start", "end"]) {
+    const time = byId(`appointment-${key}`);
+    time.textContent = review ? formatter.format(review[key]) : "";
+    if (review) time.dateTime = review[key].toISOString();
+    else time.removeAttribute("datetime");
+  }
+}
+
+function reviewAppointment() {
+  if (!state.appointment || state.appointment.review) return;
+  const fields = Object.fromEntries(["title", "date", "time", "duration"].map((key) => [key, byId(`appointment-${key}`).value]));
+  const result = reviewAppointmentDraft(fields);
+  notice("appointment-status", result.issue, Boolean(result.issue));
+  if (result.issue) {
+    byId(result.field).focus();
+    return;
+  }
+  state.appointment.review = result;
+  renderAppointment();
+  byId("appointment-edit").focus();
+}
+
+function openAppointment(draft) {
+  if (appointmentDialog.open) return;
+  stopSpeech();
+  stopChatAudio();
+  state.appointment = { review: null };
+  for (const key of ["title", "date", "time", "duration"]) byId(`appointment-${key}`).value = draft[key];
+  notice("appointment-status", draft.issue, Boolean(draft.issue));
+  renderAppointment();
+  appointmentDialog.showModal();
+  if (draft.issue) {
+    const field = draft.issue === "appointmentAlternatives" ? "title"
+      : draft.issue === "appointmentDate" ? "date" : "time";
+    byId(`appointment-${field}`).focus();
+  } else reviewAppointment();
+}
+
 async function sendChat(event) {
   event.preventDefault();
   if (byId("chat-send").disabled) return;
@@ -1088,6 +1167,11 @@ async function sendChat(event) {
       renderChatControls();
       await selectCalendarPeriod(period);
     }
+    return;
+  }
+  const appointment = state.chatImported ? null : parseAppointmentDraft(prompt);
+  if (appointment) {
+    openAppointment(appointment);
     return;
   }
   const reminder = state.chatImported ? null : parseReminderDraft(prompt);
@@ -1720,6 +1804,7 @@ function renderLanguage() {
   renderImage();
   renderDiagnostics();
   renderReminder();
+  renderAppointment();
 }
 
 byId("language").addEventListener("click", () => {
@@ -1791,6 +1876,25 @@ byId("chat-draft").addEventListener("input", () => {
   renderChatControls();
 });
 byId("chat-form").addEventListener("submit", sendChat);
+byId("appointment-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  reviewAppointment();
+});
+byId("appointment-edit").addEventListener("click", () => {
+  if (!state.appointment?.review) return;
+  state.appointment.review = null;
+  renderAppointment();
+  byId("appointment-title").focus();
+});
+byId("appointment-discard").addEventListener("click", () => appointmentDialog.close());
+appointmentDialog.addEventListener("close", () => {
+  if (appointmentDialog.open) return;
+  state.appointment = null;
+  byId("appointment-form").reset();
+  notice("appointment-status", null);
+  renderAppointment();
+  byId("chat-draft").focus();
+});
 byId("reminder-form").addEventListener("submit", (event) => {
   event.preventDefault();
   void reviewReminder();

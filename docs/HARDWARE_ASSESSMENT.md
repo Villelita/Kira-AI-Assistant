@@ -122,3 +122,5 @@ The dashboard prototype uses the same Qwen vision assets and six CPU threads wit
 ## Phase 3 Google Calendar
 
 CPython 3.12.16 reused the existing `google-auth-oauthlib` 1.5.0 package for Calendar authorization. The agenda uses the browser's time-zone data and the Python standard library. An isolated Edge test measured 50 ms from synthetic Connect to Today and 54 ms from a typed Chat query to the synthetic week list. Network and live consent latency remain unmeasured. [Google Calendar evaluation](GOOGLE_CALENDAR_EVALUATION.md)
+
+The local appointment preview uses JavaScript and browser time-zone data. Edge 159.0.4402.55 displayed one synthetic preview 7 ms after Review. The preview required zero API calls. [Appointment draft evaluation](APPOINTMENT_DRAFT_EVALUATION.md)

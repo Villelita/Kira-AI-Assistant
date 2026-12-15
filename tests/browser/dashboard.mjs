@@ -165,7 +165,7 @@ async function until(check, description, timeout = 8000) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-test("local dashboard voice, chat, calendar, reminders, image workflows, diagnostics, Tasks and Gmail", { timeout: 235000 }, async (context) => {
+test("local dashboard voice, Chat, calendar, appointment drafts, reminders, images, diagnostics, Tasks and Gmail", { timeout: 235000 }, async (context) => {
   const browser = process.env.DASHBOARD_BROWSER || [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -1057,6 +1057,77 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
     resolveReminderTime('2026-11-01T03:30').toISOString(),
   ]`), [null, null, "2026-11-01T08:30:00.000Z"]);
   await send("Emulation.setTimezoneOverride", { timezoneId: "America/Mexico_City" });
+
+  await click("tab-chat");
+  await draft("");
+  const appointmentPrompt = "Agenda <b>revisión</b> mañana a las 11 por 30 minutos";
+  await draft(appointmentPrompt);
+  const appointmentRequests = () => requests.filter((path) => path.startsWith("/api/")).length;
+  const actionCount = appointmentRequests();
+  await click("chat-send");
+  assert.equal(await evaluate("document.getElementById('appointment-dialog').open"), true);
+  assert.match(await content("appointment-status"), /a\. m\. o p\. m\./);
+  assert.equal(await evaluate("document.activeElement.id"), "appointment-time");
+  const tomorrow = await evaluate("calendarWindow('today').stop");
+  assert.deepEqual(await evaluate(`['title','date','time','duration'].map(key =>
+    document.getElementById('appointment-' + key).value)`), ["<b>revisión</b>", tomorrow, "", "30"]);
+  await evaluate("document.getElementById('appointment-time').value = '23:45'");
+  const previewStarted = performance.now();
+  await click("appointment-review");
+  await until(() => evaluate("!document.getElementById('appointment-reviewed').hidden"), "confirmed time in local preview");
+  context.diagnostic(`Appointment Review to visible local preview: ${(performance.now() - previewStarted).toFixed(0)} ms.`);
+  assert.equal(await content("appointment-preview-title"), "<b>revisión</b>");
+  assert.equal(await evaluate("document.querySelector('#appointment-preview-title b')"), null);
+  assert.match(await content("appointment-length"), /30 minutos/);
+  assert.equal(await content("appointment-preview-zone"), "America/Mexico_City");
+  const appointmentTimes = () => evaluate(`['start','end'].map(key =>
+    localReminderValue(new Date(document.getElementById('appointment-' + key).dateTime)))`);
+  const afterTomorrow = await evaluate("calendarWindow('today', new Date(calendarWindow('today').end_utc)).stop");
+  assert.deepEqual(await appointmentTimes(), [`${tomorrow}T23:45:00`, `${afterTomorrow}T00:15:00`]);
+  for (const width of [390, 320]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    assert.ok(await evaluate("document.getElementById('appointment-dialog').getBoundingClientRect().right <= innerWidth"));
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+  await click("appointment-edit");
+  assert.equal(await evaluate("document.getElementById('appointment-reviewed').hidden"), true);
+  await evaluate(`document.getElementById('appointment-title').value = 'Revisión editada';
+    document.getElementById('appointment-duration').value = '';`);
+  await click("appointment-review");
+  assert.match(await content("appointment-status"), /duración/i);
+  assert.equal(await evaluate("document.activeElement.id"), "appointment-duration");
+  await evaluate("document.getElementById('appointment-duration').value = '45'");
+  await click("appointment-review");
+  assert.equal(await content("appointment-preview-title"), "Revisión editada");
+  assert.deepEqual(await appointmentTimes(), [`${tomorrow}T23:45:00`, `${afterTomorrow}T00:30:00`]);
+  await click("appointment-discard");
+  await until(() => evaluate("!state.appointment"), "discarded appointment");
+  assert.equal(await content("appointment-preview-title"), "");
+  assert.equal(await evaluate("document.getElementById('appointment-title').value"), "");
+  assert.equal(await evaluate("document.getElementById('chat-draft').value"), appointmentPrompt);
+  assert.equal(appointmentRequests(), actionCount);
+
+  await click("language");
+  await draft("Agenda una cita mañana a las 09:00 durante 1 hora");
+  await click("chat-send");
+  assert.equal(await content("appointment-heading"), "Appointment draft");
+  assert.equal(await content("appointment-length"), "60 minutes");
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", windowsVirtualKeyCode: 27 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", windowsVirtualKeyCode: 27 });
+  await until(() => evaluate("!state.appointment"), "closed appointment with Escape");
+  assert.equal(await evaluate("document.activeElement.id"), "chat-draft");
+  assert.equal(appointmentRequests(), actionCount);
+  await click("language");
+
+  if (!realChat) {
+    await draft("");
+    await evaluate(`openChatDraft('Agenda revisión mañana a las 09:00 por 30 minutos')`);
+    await click("chat-send");
+    await until(() => evaluate("!state.chatRun && !document.querySelector('#chat-draft').value"), "imported appointment-like text handled as chat");
+    assert.equal(await evaluate("document.getElementById('appointment-dialog').open"), false);
+    assert.equal(appointmentRequests(), actionCount + 1);
+    assert.equal(requests.findLast((path) => path.startsWith("/api/")), "/api/chat/stream");
+  }
 
   const reminderRequestCount = () => requests.filter((path) => path.startsWith("/api/chat/reminders/")).length;
   await click("tab-chat");
