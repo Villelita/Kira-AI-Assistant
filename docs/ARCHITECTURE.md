@@ -281,6 +281,12 @@ The browser calculates local midnight boundaries and transmits both civil dates 
 
 An explicit typed query in Chat selects the agenda period. The browser navigates to Calendar and uses the same authenticated endpoint as the period controls. Imported text follows the ordinary Chat path. Calendar entries never enter the model prompt through this workflow.
 
+## Phase 3 local appointment draft
+
+A bounded Spanish parser recognizes direct appointment commands in Chat. The browser reuses the reminder formatter and civil-time resolver to validate the selected start. The resolver checks that the requested clock time round-trips and has one UTC interpretation. The form holds a title, date, local start time, and whole-minute duration. It displays the browser's time zone.
+
+The preview calculates the end instant by adding duration to the start timestamp, then formats both instants locally with their UTC offsets. A reviewed draft returns to the editable form before a new preview is calculated. Browser state owns the draft and discards it when the dialog closes. [Appointment draft evaluation](APPOINTMENT_DRAFT_EVALUATION.md)
+
 ## Local browser dashboard
 
 `scripts/open-dashboard.cmd` starts `src.assistant.dashboard`. The Python standard-library server serves local HTML, CSS, and JavaScript on `127.0.0.1:8765` by default. The client adapts to narrow windows, translates interface labels and messages between Spanish and English, formats dates with the active locale, and stores the language preference for the dashboard origin in browser storage. The header and the local SQLite database drive status and item counts.

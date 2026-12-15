@@ -6,6 +6,7 @@
   <title>Kira</title>
   <link rel="stylesheet" href="/panel.css">
   <script defer src="/reminder-draft.js"></script>
+  <script defer src="/appointment-draft.js"></script>
   <script defer src="/calendar-view.js"></script>
   <script defer src="/panel.js"></script>
 </head>
@@ -246,7 +247,7 @@
   <dialog id="reminder-dialog" aria-labelledby="reminder-heading">
     <h2 id="reminder-heading" data-text="reminderHeading">Recordatorio local</h2>
     <form id="reminder-form">
-      <div id="reminder-fields" class="reminder-fields">
+      <div id="reminder-fields" class="schedule-fields">
         <label for="reminder-text" data-text="reminderLabel">Qué recordar</label>
         <input id="reminder-text" type="text" maxlength="240" autocomplete="off">
         <label for="reminder-when" data-text="reminderWhen">Fecha y hora local</label>
@@ -257,12 +258,44 @@
         <strong id="reminder-preview-text"></strong>
         <time id="reminder-preview-time"></time>
       </div>
-      <p id="reminder-status" class="muted reminder-status" role="status" hidden></p>
+      <p id="reminder-status" class="muted schedule-status" role="status" hidden></p>
       <div class="actions dialog-actions">
         <button id="reminder-cancel" class="button" type="button" data-text="cancel">Cancelar</button>
         <button id="reminder-edit" class="button" type="button" data-text="reminderEdit" hidden>Editar</button>
         <button id="reminder-review" class="button primary" type="submit" data-text="reminderReview">Revisar</button>
         <button id="reminder-save" class="button primary" type="button" data-text="reminderSave" hidden>Confirmar recordatorio</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="appointment-dialog" aria-labelledby="appointment-heading" aria-describedby="appointment-scope">
+    <h2 id="appointment-heading" data-text="appointmentHeading">Borrador de cita</h2>
+    <p id="appointment-scope" class="muted" data-text="appointmentScope">Vista previa local</p>
+    <form id="appointment-form" novalidate>
+      <div id="appointment-fields" class="schedule-fields">
+        <label for="appointment-title" data-text="appointmentLabel">Título de la cita</label>
+        <input id="appointment-title" type="text" maxlength="240" autocomplete="off">
+        <label for="appointment-date" data-text="appointmentDateLabel">Fecha</label>
+        <input id="appointment-date" type="date">
+        <label for="appointment-time" data-text="appointmentTimeLabel">Hora de inicio</label>
+        <input id="appointment-time" type="time" aria-describedby="appointment-zone">
+        <label for="appointment-duration" data-text="appointmentDurationLabel">Duración en minutos</label>
+        <input id="appointment-duration" type="number" min="1" max="1440" step="1">
+        <p id="appointment-zone" class="muted"></p>
+      </div>
+      <div id="appointment-reviewed" hidden>
+        <strong id="appointment-preview-title"></strong>
+        <dl class="appointment-details">
+          <div><dt data-text="appointmentStarts">Inicio</dt><dd><time id="appointment-start"></time></dd></div>
+          <div><dt data-text="appointmentEnds">Fin</dt><dd><time id="appointment-end"></time></dd></div>
+          <div><dt data-text="appointmentLength">Duración</dt><dd id="appointment-length"></dd></div>
+          <div><dt data-text="appointmentTimezone">Zona horaria</dt><dd id="appointment-preview-zone"></dd></div>
+        </dl>
+      </div>
+      <p id="appointment-status" class="muted schedule-status" role="status" hidden></p>
+      <div class="actions dialog-actions">
+        <button id="appointment-discard" class="button" type="button" data-text="appointmentDiscard">Descartar borrador</button>
+        <button id="appointment-edit" class="button primary" type="button" data-text="reminderEdit" hidden>Editar</button>
+        <button id="appointment-review" class="button primary" type="submit" data-text="reminderReview">Revisar</button>
       </div>
     </form>
   </dialog>
