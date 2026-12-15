@@ -36,7 +36,24 @@ The browser test draws a synthetic two-line Spanish notice in a canvas stream pr
 
 The browser tests verified that denied permission, full-monitor and unknown surfaces, and a stream returned after navigation produce no preview or OCR request. The accepted tracks were stopped before review. They also checked proportional reduction of a 4,200-pixel-wide frame, file replacement, capture removal, an editable Chat draft with zero chat requests, and the preview at a 320-pixel viewport.
 
-The two measurements used Windows 11, the Intel Core i5-12500H, Edge 158.0.4370.61, Node.js 24.22.3, and CPython 3.12.16. The native Windows window picker was not verified end to end. Its automated selection did not complete in the test session. Other browsers, protected window content, and peak memory during capture remain unmeasured.
+The two initial measurements used Windows 11, the Intel Core i5-12500H, Edge 158.0.4370.61, Node.js 24.22.3, and CPython 3.12.16. The automated native window selection did not complete in that Edge session. Protected window content and peak memory during capture remain unmeasured.
+
+### Real Windows Notepad window
+
+On December 14, 2026, Chrome 158.0.8127.108 selected an isolated Windows Notepad 11.2609.11.0 window by its unique test title. The real browser track reported a window surface and ended before OCR started. The fixture put the two Spanish reference lines between `Inicio de la prueba` and `Fin de la prueba` so the OCR comparison could exclude the title, menus, and status bar. The fixture was rendered in dark mode. Whitespace was normalized for the 57-character comparison, preserving accents, case, punctuation, and the numeric time. [Chromium window selection switch](https://chromium.googlesource.com/chromium/src/+/24d1b3ee5c394d4f5d5adaaa4ce1c262fff90af5)
+
+With the browser's default capture preferences, Chrome reduced the visible 1,430 × 748 window to 800 × 418 and OCR read only `Edit`. Increasing the test browser viewport still produced the reduced frame. The dashboard now requests an ideal 1,920 × 1,080 capture, and Chrome returned the full 1,430 × 748 frame in this test. The existing image size checks still apply to the frame and upload. [Screen Capture specification](https://www.w3.org/TR/screen-capture/)
+
+| Notepad zoom with 1,430 × 748 capture | Observed document OCR | Character errors |
+| --- | --- | ---: |
+| 100% | Read the heading and reported `eI` for `el` and `89:38` for `09:30`. | 3/57 |
+| 120% | Matched both lines, including `09:30`. | 0/57 |
+| 150% | Read the sentence through `a las` and missed the complete time in the document body. | 7/57 |
+| 200% | Read the sentence through `a las` and missed the complete time in the document body. | 7/57 |
+
+At 120%, the capture appeared in **0.78 seconds** and the original text appeared in the editable OCR field in **0.81 seconds** after Read image. Each zoom result is one observation. The same fixture produced different results at different sizes, so the successful 120% case is evidence for this capture and rendering. Verify extracted times against the preview.
+
+All 230 application unit tests and the simulated capture browser suite passed after the change. A native Chrome tab regression run matched the same reference with 0 of 57 character errors, with 0.34 seconds to preview and 0.57 seconds from Read image to editable text.
 
 ## Reproduce
 
@@ -54,4 +71,28 @@ $env:DASHBOARD_NATIVE_CAPTURE = 'tab'
 node --test tests/browser/dashboard.mjs
 Remove-Item Env:DASHBOARD_NATIVE_CAPTURE
 Remove-Item Env:DASHBOARD_OCR_FIXTURES
+```
+
+To reproduce the native window check, create the marked text fixture:
+
+```powershell
+$title = 'Kira-OCR-Window-' + [guid]::NewGuid().ToString('N')
+$file = Join-Path (Resolve-Path '.local/ocr-eval') "$title.txt"
+@(
+    'Inicio de la prueba'
+    'Confirmación de reunión'
+    'La cita es el martes a las 09:30.'
+    'Fin de la prueba'
+) | Set-Content -LiteralPath $file -Encoding utf8
+```
+
+Open the file in a new Notepad window containing only the fixture and set that document's zoom to 120%. Keep it visible during the test. From the same PowerShell session, use the isolated Chrome harness:
+
+```powershell
+$env:DASHBOARD_BROWSER = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+$env:DASHBOARD_OCR_FIXTURES = '.local/ocr-eval'
+$env:DASHBOARD_NATIVE_CAPTURE = 'window'
+$env:DASHBOARD_CAPTURE_WINDOW_TITLE = $title
+node --test tests/browser/dashboard.mjs
+Remove-Item Env:DASHBOARD_CAPTURE_WINDOW_TITLE, Env:DASHBOARD_NATIVE_CAPTURE, Env:DASHBOARD_OCR_FIXTURES, Env:DASHBOARD_BROWSER
 ```
