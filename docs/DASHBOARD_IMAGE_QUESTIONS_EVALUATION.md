@@ -32,7 +32,7 @@ On December 14, 2026, Edge 159.0.4402.55 and Chrome 158.0.8127.108 completed the
 | Unscaled chart to abstention | Returned uncertainty with no digits. OCR reported no readable numerals, so the vision model was skipped. | 0.90 s | 0.95 s |
 | Read image to OCR on the same frame | Matched the synthetic reference with 0 of 57 character errors in each run. | 0.91 s | 0.88 s |
 
-The native Edge picker attempt timed out before delivering a test frame. The native Chrome tab reached preview in 0.54 seconds. The user's real Windows Notepad OCR comparison remains pending. The timings describe individual runs with different capture modes. Peak dashboard memory was not sampled.
+The native Edge picker attempt timed out before delivering a test frame. The native Chrome tab reached preview in 0.54 seconds. A separate [real Windows Notepad evaluation](IMAGE_OCR_EVALUATION.md#real-windows-notepad-window) covers native window capture and OCR. The timings describe individual runs with different capture modes. Peak dashboard memory was not sampled.
 
 All 230 application unit tests and 27 research unit tests passed. A direct CPU pilot before adding OCR corroboration returned an unsupported exact quantity on the unscaled chart despite the explicit instruction to abstain. Evidence checks cover recognized chart-value wording and literal numeral matches. This prototype's response still needs review for visual association, context, and unsupported claims outside that check.
 

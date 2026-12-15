@@ -158,7 +158,14 @@ test("local dashboard voice, chat, supervised reminders, OCR, image questions, d
   const realSpeech = Boolean(process.env.DASHBOARD_REAL_SPEECH);
   const ocrFixtures = process.env.DASHBOARD_OCR_FIXTURES;
   const visionFixtures = process.env.DASHBOARD_VISION_FIXTURES;
-  const nativeCapture = process.env.DASHBOARD_NATIVE_CAPTURE === "tab";
+  const captureMode = process.env.DASHBOARD_NATIVE_CAPTURE || "simulated";
+  assert.ok(["simulated", "tab", "window"].includes(captureMode), "Invalid dashboard capture test mode.");
+  const nativeCapture = captureMode !== "simulated";
+  const windowTitle = process.env.DASHBOARD_CAPTURE_WINDOW_TITLE;
+  if (captureMode === "window") {
+    assert.ok(ocrFixtures, "Native window verification requires the real Windows OCR fixtures.");
+    assert.match(windowTitle || "", /^Kira-OCR-Window-[a-f0-9]{32}$/, "Select the dedicated Notepad fixture window.");
+  }
   const realDiagnostics = Boolean(process.env.DASHBOARD_REAL_DIAGNOSTICS);
   const captureTitle = `Kira synthetic notice ${process.pid}`;
   const directory = await mkdtemp(join(tmpdir(), "assistant-dashboard-test-"));
@@ -195,7 +202,8 @@ test("local dashboard voice, chat, supervised reminders, OCR, image questions, d
     "--headless=new", "--disable-gpu", "--disable-background-networking", "--no-first-run", "--remote-debugging-port=0",
     "--use-fake-device-for-media-stream",
     ...(!nativeCapture ? ["--use-fake-ui-for-media-stream"] : []),
-    ...(nativeCapture ? [`--auto-select-tab-capture-source-by-title=${captureTitle}`] : []),
+    ...(captureMode === "tab" ? [`--auto-select-tab-capture-source-by-title=${captureTitle}`] : []),
+    ...(captureMode === "window" ? [`--auto-select-window-capture-source-by-title=${windowTitle}`] : []),
     ...(voiceFixture ? [`--use-file-for-fake-audio-capture=${resolve(voiceFixture)}%noloop`] : []),
     `--user-data-dir=${profile}`, "about:blank",
   ], { stdio: "ignore" });
@@ -718,7 +726,7 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   assert.equal(await evaluate("document.querySelector('#image-preview').hidden"), true);
   assert.equal(ocrRequestCount(), ocrBeforeCapture);
   await click("tab-image");
-  if (nativeCapture) {
+  if (captureMode === "tab") {
     const fixture = `<title>${captureTitle}</title><body style="font:34px Segoe UI;margin:30px">
       Confirmación de reunión<br>La cita es el martes a las 09:30.</body>`;
     await send("Target.createTarget", {
@@ -730,7 +738,7 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
     await send("Page.bringToFront");
   }
   await evaluate(`navigator.mediaDevices.getDisplayMedia = async (options) => {
-    globalThis.testDisplayOptions = { audio: options.audio, monitors: options.monitorTypeSurfaces };
+    globalThis.testDisplayOptions = { video: options.video, audio: options.audio, monitors: options.monitorTypeSurfaces };
     const stream = ${nativeCapture ? "await liveDisplayCapture(options)" : "mockCapture('window')"};
     [globalThis.testDisplayTrack] = stream.getVideoTracks();
     globalThis.testDisplaySurface = testDisplayTrack.getSettings().displaySurface;
@@ -743,9 +751,16 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
     return evaluate("!document.querySelector('#image-preview').hidden");
   }, "reviewable one-frame capture", 12000);
   const captureSeconds = (performance.now() - captureStart) / 1000;
-  assert.deepEqual(await evaluate("testDisplayOptions"), { audio: false, monitors: "exclude" });
+  if (captureMode === "window") {
+    const dimensions = await evaluate("Array.from(document.querySelectorAll('#image-frame canvas'), ({width, height}) => [width, height])");
+    context.diagnostic(`Native window frame: ${dimensions[0].join(" × ")} pixels.`);
+  }
+  assert.deepEqual(await evaluate("testDisplayOptions"), {
+    video: { width: { ideal: 1920 }, height: { ideal: 1080 } },
+    audio: false, monitors: "exclude",
+  });
   assert.equal(await evaluate("testDisplayTrack.readyState"), "ended");
-  assert.equal(await evaluate("testDisplaySurface"), nativeCapture ? "browser" : "window");
+  assert.equal(await evaluate("testDisplaySurface"), captureMode === "tab" ? "browser" : "window");
   assert.equal(await evaluate("document.querySelector('#image-file').files.length"), 0);
   assert.equal(await evaluate("document.querySelector('#image-frame canvas').getAttribute('aria-label')"), "Vista previa de la captura");
   assert.equal(ocrRequestCount(), ocrBeforeCapture);
@@ -763,8 +778,14 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   }, "editable capture OCR", 24000);
   const actualCaptureText = (await evaluate("document.querySelector('#image-text').value")).replace(/\s+/g, " ").trim();
   if (ocrFixtures) {
-    assert.equal(actualCaptureText, capturedText);
-    context.diagnostic(`Capture ${nativeCapture ? "tab" : "simulated window"} to preview: ${captureSeconds.toFixed(2)} s. Preview to native OCR text: ${((performance.now() - ocrStart) / 1000).toFixed(2)} s. 0/${capturedText.length} character errors.`);
+    const documentText = captureMode === "window"
+      ? /Inicio de la prueba (.*?) Fin de la prueba/u.exec(actualCaptureText)?.[1]
+      : actualCaptureText;
+    if (captureMode === "window" && documentText !== capturedText) {
+      context.diagnostic(`OCR from the dedicated test window: ${JSON.stringify(actualCaptureText)}`);
+    }
+    assert.equal(documentText, capturedText, "OCR should match the synthetic document body.");
+    context.diagnostic(`Capture ${captureMode} to preview: ${captureSeconds.toFixed(2)} s. Preview to native OCR text: ${((performance.now() - ocrStart) / 1000).toFixed(2)} s. 0/${capturedText.length} character errors.`);
   } else {
     assert.match(actualCaptureText, /Confirmación de reunión/);
   }

@@ -658,7 +658,8 @@ async function captureImage() {
   renderImage();
   try {
     const options = {
-      video: true, audio: false, monitorTypeSurfaces: "exclude",
+      video: { width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false, monitorTypeSurfaces: "exclude",
       selfBrowserSurface: "exclude", surfaceSwitching: "exclude",
     };
     if (typeof globalThis.CaptureController?.prototype?.setFocusBehavior === "function") {
