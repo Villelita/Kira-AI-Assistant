@@ -118,3 +118,7 @@ The verified Qwen3-VL-2B-Instruct Q4_K_M model and Q8_0 visual companion total 1
 With open-ended questions and a 72-token answer cap on public photos and synthetic panels, ten fresh-process CPU runs took a median of 35.64 seconds (34.810–37.319 seconds). The native process peak working set reached 2,782.0 MiB. Startup, model loading, image encoding, and answer generation are included in elapsed time. [Open-ended vision evaluation](QWEN_OPEN_VISION_EVALUATION.md)
 
 The dashboard prototype uses the same Qwen vision assets and six CPU threads with a 96-token answer cap. In Chrome 158.0.8127.108, one uploaded photo produced a visible answer in 45.13 seconds, and one native tab frame took 44.20 seconds. Edge 159.0.4402.55 measured 53.67 seconds on the photo and 61.80 seconds on a simulated window frame. Cancellation was acknowledged in 0.06 seconds in both browser runs. Peak dashboard memory and repeated-run latency remain unmeasured. [Dashboard vision evaluation](DASHBOARD_IMAGE_QUESTIONS_EVALUATION.md)
+
+## Phase 3 Google Calendar
+
+CPython 3.12.16 reused the existing `google-auth-oauthlib` 1.5.0 package for Calendar authorization. The agenda uses the browser's time-zone data and the Python standard library. An isolated Edge test measured 50 ms from synthetic Connect to Today and 54 ms from a typed Chat query to the synthetic week list. Network and live consent latency remain unmeasured. [Google Calendar evaluation](GOOGLE_CALENDAR_EVALUATION.md)

@@ -4,11 +4,8 @@ import base64
 import binascii
 import http.client
 import json
-import logging
 import re
-import webbrowser
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.errors import HeaderParseError, MessageError
@@ -17,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
 
-from .knowledge import resolve_source_path
+from .google_oauth import GoogleOAuthError, GoogleOAuthUnavailable, authorize_google
 from .mail import MAX_EMAIL_BYTES, MailError, ReplyTarget, resolve_reply_target
 
 
@@ -27,14 +24,10 @@ MAX_INBOX_RESULTS = 5
 _HOST = "gmail.googleapis.com"
 _MESSAGES = "/gmail/v1/users/me/messages"
 _REQUEST_TIMEOUT = 15
-_AUTH_TIMEOUT = 180
 _MAX_PAGES = 5
 _MAX_RESPONSE_BYTES = 256 * 1024
 _MAX_RAW_CHARS = 4 * ((MAX_EMAIL_BYTES + 2) // 3)
 _MAX_MESSAGE_RESPONSE_BYTES = _MAX_RAW_CHARS + 4096
-_MAX_CONFIG_BYTES = 64 * 1024
-_AUTH_URIS = {"https://accounts.google.com/o/oauth2/auth", "https://accounts.google.com/o/oauth2/v2/auth"}
-_TOKEN_URIS = {"https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token"}
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]+={0,2}")
 _NO_REPLY_ADDRESS = re.compile(
@@ -67,95 +60,17 @@ class InboxEntry:
     reply_target: ReplyTarget | None = None
 
 
-def _load_client_config(path: Path) -> dict[str, Any]:
-    source = resolve_source_path(path, extensions=(".json",))
-    if not source.is_file():
-        raise GmailError("Google desktop client JSON was not found. Set --client-config to its local path.")
-    with source.open("rb") as stream:
-        raw = stream.read(_MAX_CONFIG_BYTES + 1)
-    if len(raw) > _MAX_CONFIG_BYTES:
-        raise GmailError("The Google desktop client JSON exceeds the configuration size limit.")
-    try:
-        config = json.loads(raw)
-    except (ValueError, UnicodeError, RecursionError) as error:
-        raise GmailError("The Google desktop client configuration is invalid JSON.") from error
-    client = config.get("installed") if isinstance(config, dict) and "web" not in config else None
-    if not isinstance(client, dict) or any(
-        not isinstance(client.get(field), str) or not client[field].strip()
-        for field in ("client_id", "client_secret", "auth_uri", "token_uri")
-    ):
-        raise GmailError("Select a Google OAuth client JSON for a Desktop app.")
-    if client["auth_uri"] not in _AUTH_URIS or client["token_uri"] not in _TOKEN_URIS:
-        raise GmailError("The client configuration must use Google's official OAuth endpoints.")
-    return {"installed": client}
-
-
-@contextmanager
-def _quiet_oauth() -> Iterator[None]:
-    loggers = [logging.getLogger(name) for name in (
-        "google_auth_oauthlib.flow", "requests_oauthlib.oauth2_session",
-        "oauthlib.oauth2.rfc6749.parameters",
-    )]
-    previous = [logger.disabled for logger in loggers]
-    try:
-        for logger in loggers:
-            logger.disabled = True
-        yield
-    finally:
-        for logger, disabled in zip(loggers, previous, strict=True):
-            logger.disabled = disabled
-
-
 def authorize_gmail(client_config: Path, *, scope: str = GMAIL_SCOPE) -> str:
     if scope not in (GMAIL_SCOPE, GMAIL_READ_SCOPE):
         raise GmailError("This command does not support the requested Gmail permission.")
     permission = "metadata-only" if scope == GMAIL_SCOPE else "read-only"
     scope_error = f"Google did not return the requested Gmail {permission} permission."
-    config = _load_client_config(client_config)
     try:
-        from google_auth_oauthlib.flow import InstalledAppFlow, WSGITimeoutError
-        from oauthlib.oauth2 import OAuth2Error
-        from requests.exceptions import RequestException
-    except ImportError as error:
+        return authorize_google(client_config, scope, scope_error=scope_error)
+    except GoogleOAuthUnavailable as error:
         raise GmailError("Install the optional Gmail dependency group to access Gmail.") from error
-
-    class DesktopFlow(InstalledAppFlow):
-        def fetch_token(self, **kwargs):
-            return super().fetch_token(timeout=_REQUEST_TIMEOUT, **kwargs)
-
-    try:
-        with _quiet_oauth():
-            flow = DesktopFlow.from_client_config(config, scopes=[scope], autogenerate_code_verifier=True)
-            with closing(flow.oauth2session):
-                flow.oauth2session.max_redirects = 0
-                credentials = flow.run_local_server(
-                    host="127.0.0.1", port=0, timeout_seconds=_AUTH_TIMEOUT, authorization_prompt_message=None,
-                    access_type="online", prompt="select_account",
-                )
-    except WSGITimeoutError:
-        raise GmailError("Google sign-in timed out. Run the command again when the browser is available.") from None
-    except OAuth2Error as error:
-        reason = ("Google authorization was denied." if error.error == "access_denied"
-                  else "Google authorization could not be completed.")
-        raise GmailError(reason) from None
-    except RequestException:
-        raise GmailError("The request to Google's authorization service failed.") from None
-    except Warning:
-        # oauthlib raises a Warning carrying token data when the granted scope changes.
-        raise GmailError(scope_error) from None
-    except (OSError, webbrowser.Error, ValueError):
-        raise GmailError(
-            "Google sign-in could not start or finish. Check the desktop configuration and browser callback."
-        ) from None
-
-    # OAuth can omit the returned scope when it matches the originally requested scope.
-    granted = credentials.granted_scopes
-    if granted is not None and set(granted) != {scope}:
-        raise GmailError(scope_error)
-    token = credentials.token
-    if not isinstance(token, str) or not token or not token.isascii() or not token.isprintable() or " " in token:
-        raise GmailError("Google did not return a usable access token.")
-    return token
+    except GoogleOAuthError as error:
+        raise GmailError(str(error)) from None
 
 
 def _display_header(value: str) -> str:

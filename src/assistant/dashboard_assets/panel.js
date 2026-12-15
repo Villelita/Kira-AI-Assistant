@@ -118,6 +118,22 @@ const strings = {
     gmailMessageMissing: "El correo ya no está en la lista. Actualiza Gmail.", gmailBody: "No pude leer el contenido de este correo.",
     gmailReviewExpired: "Vuelve a seleccionar el correo y revisa la sugerencia antes de guardarla.",
     gmailConfirmation: "Confirma el guardado para continuar.", gmailSuggestionMissing: "No encontré esa sugerencia en el correo.",
+    calendarTab: "Calendario", calendarHelp: "Calendario principal · Solo lectura",
+    calendarConnect: "Conectar Google Calendar", calendarAgenda: "Agenda",
+    calendarToday: "Hoy", calendarWeek: "Esta semana", calendarAllDay: "Todo el día",
+    calendarStart: "Conecta Google Calendar para ver tu agenda.",
+    calendarReady: "Elige un periodo para consultar tu agenda.", calendarEmpty: "No hay eventos en este periodo.",
+    calendarConsent: "Autoriza la lectura de Calendar en la ventana de Google.",
+    calendarUntitled: "Evento sin título", calendarPartial: "La lista está incompleta. Consulta Google Calendar para ver todos los eventos.",
+    calendarConfig: "Falta el archivo local del cliente de Google.",
+    calendarClientUnavailable: "Falta el componente de conexión con Google.",
+    calendarAuth: "No pude completar la autorización de Google Calendar. Revisa el permiso y vuelve a conectar.",
+    calendarAccess: "Google rechazó la consulta. Revisa que la API de Google Calendar esté habilitada y que hayas autorizado su lectura.",
+    calendarDisconnected: "Conecta Google Calendar para consultar el periodo.",
+    calendarExpired: "La sesión de Calendar terminó. Vuelve a conectar.",
+    calendarBusy: "Ya hay una consulta de calendario en curso.",
+    calendarLimited: "Google limitó las consultas de Calendar. Intenta más tarde.",
+    calendarInvalid: "El periodo del calendario no es válido.", calendarUnavailable: "No pude consultar Google Calendar. Intenta otra vez.",
     invalidRequest: "No pude procesar esa solicitud.", localError: "Ocurrió un error local. Inténtalo otra vez.",
     network: "No pude conectar con el panel. Revisa que el lanzador siga abierto.",
   },
@@ -238,6 +254,22 @@ const strings = {
     gmailMessageMissing: "That email is no longer in the list. Refresh Gmail.", gmailBody: "Could not read this email’s contents.",
     gmailReviewExpired: "Select the email again and review the suggestion before saving.",
     gmailConfirmation: "Confirm the save to continue.", gmailSuggestionMissing: "That suggestion was not found in the email.",
+    calendarTab: "Calendar", calendarHelp: "Primary calendar · Read only",
+    calendarConnect: "Connect Google Calendar", calendarAgenda: "Agenda",
+    calendarToday: "Today", calendarWeek: "This week", calendarAllDay: "All day",
+    calendarStart: "Connect Google Calendar to see your agenda.",
+    calendarReady: "Choose a period to view your agenda.", calendarEmpty: "There are no events in this period.",
+    calendarConsent: "Approve Calendar read access in the Google window.",
+    calendarUntitled: "Untitled event", calendarPartial: "The list is incomplete. Open Google Calendar to see all events.",
+    calendarConfig: "The local Google client file is missing.",
+    calendarClientUnavailable: "The Google connection component is missing.",
+    calendarAuth: "Could not authorize Google Calendar. Check the permission and reconnect.",
+    calendarAccess: "Google denied the request. Check that the Google Calendar API is enabled and read access was granted.",
+    calendarDisconnected: "Connect Google Calendar to view this period.",
+    calendarExpired: "The Calendar session ended. Reconnect your account.",
+    calendarBusy: "A calendar request is already in progress.",
+    calendarLimited: "Google is limiting Calendar requests. Try again later.",
+    calendarInvalid: "The calendar period is invalid.", calendarUnavailable: "Could not reach Google Calendar. Try again.",
     invalidRequest: "Could not process that request.", localError: "A local error occurred. Try again.",
     network: "Could not reach the dashboard. Check that the launcher is still running.",
   },
@@ -289,6 +321,7 @@ const state = {
   diagnostics: { engines: null, busy: false, status: null, error: false },
   tasks: [], loadingTasks: true, taskError: null, taskBusy: false,
   gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null,
+  calendar: { connected: false, busy: false, statusChecked: false, period: "today", window: null, events: [] },
   confirmation: null, saving: false, notices: {},
 };
 
@@ -312,7 +345,7 @@ function displayDate(value) {
 }
 
 function renderNotices() {
-  for (const id of ["session-notice", "task-notice", "gmail-notice", "confirm-notice", "reminder-status"]) {
+  for (const id of ["session-notice", "task-notice", "gmail-notice", "calendar-notice", "confirm-notice", "reminder-status"]) {
     const node = byId(id);
     const detail = state.notices[id];
     node.hidden = !detail;
@@ -1047,6 +1080,16 @@ async function sendChat(event) {
   if (byId("chat-send").disabled) return;
   const draft = byId("chat-draft");
   const prompt = draft.value.trim();
+  const period = state.chatImported ? null : calendarPeriod(prompt);
+  if (period) {
+    setView("calendar", true);
+    if (!state.calendar.busy) {
+      draft.value = "";
+      renderChatControls();
+      await selectCalendarPeriod(period);
+    }
+    return;
+  }
   const reminder = state.chatImported ? null : parseReminderDraft(prompt);
   if (reminder) {
     if (state.reminder) return;
@@ -1485,6 +1528,80 @@ function renderReview() {
   });
 }
 
+function renderCalendar() {
+  const { connected, busy, period, window, events } = state.calendar;
+  byId("connect-calendar").hidden = connected;
+  byId("connect-calendar").disabled = busy;
+  for (const id of ["refresh-calendar", "disconnect-calendar"]) {
+    byId(id).hidden = !connected;
+    byId(id).disabled = busy;
+  }
+  for (const value of ["today", "week"]) {
+    const button = byId(`calendar-${value}`);
+    button.disabled = busy;
+    button.setAttribute("aria-pressed", String(value === period));
+  }
+  const locale = language === "es" ? "es-MX" : "en-US";
+  const label = byId("calendar-window");
+  label.hidden = !window;
+  label.textContent = window
+    ? `${calendarCivilRange(window.first, window.stop, locale)} · ${Intl.DateTimeFormat().resolvedOptions().timeZone}` : "";
+  const list = byId("calendar-events");
+  list.replaceChildren();
+  if (!events.length) {
+    if (state.notices["calendar-notice"]?.key === "calendarPartial") return;
+    const key = busy ? "loading" : !connected ? "calendarStart" : window ? "calendarEmpty" : "calendarReady";
+    list.append(element("li", "empty", translate(key)));
+    return;
+  }
+  for (const event of [...events].sort(calendarEventOrder)) {
+    const row = element("li", "calendar-event");
+    const title = element("strong", "row-title", event.title || translate("calendarUntitled"));
+    const times = calendarEventTimes(event, locale);
+    const time = element("span", "row-date", event.all_day ? `${translate("calendarAllDay")} · ${times}` : times);
+    row.append(title, time);
+    list.append(row);
+  }
+}
+
+async function calendarOperation(action) {
+  const calendar = state.calendar;
+  if (calendar.busy) return;
+  calendar.busy = true;
+  calendar.statusChecked = true;
+  calendar.window = null;
+  calendar.events = [];
+  notice("calendar-notice", action === "connect" ? "calendarConsent" : null);
+  renderCalendar();
+  try {
+    if (action === "connect" || action === "disconnect") {
+      calendar.connected = (await request(`/api/calendar/${action}`, {})).connected;
+    }
+    if (calendar.connected) {
+      notice("calendar-notice", null);
+      const window = calendarWindow(calendar.period);
+      const result = await request("/api/calendar/events", window);
+      calendar.window = window;
+      calendar.events = result.events;
+      if (result.incomplete) notice("calendar-notice", "calendarPartial");
+    }
+  } catch (error) {
+    if (["calendarExpired", "calendarDisconnected"].includes(error.message)) calendar.connected = false;
+    notice("calendar-notice", error.message, true);
+  } finally {
+    calendar.busy = false;
+    renderCalendar();
+  }
+}
+
+async function selectCalendarPeriod(period) {
+  const calendar = state.calendar;
+  if (calendar.busy) return;
+  calendar.period = period;
+  if (calendar.connected) await calendarOperation("events");
+  else renderCalendar();
+}
+
 function renderGmail() {
   const connect = byId("connect-gmail");
   const disconnect = byId("disconnect-gmail");
@@ -1598,6 +1715,7 @@ function renderLanguage() {
   renderNotices();
   renderTasks();
   renderGmail();
+  renderCalendar();
   renderConfirmation();
   renderImage();
   renderDiagnostics();
@@ -1727,9 +1845,23 @@ byId("diagnostics-check").addEventListener("click", () => checkDiagnostics());
 byId("diagnostics-run").addEventListener("click", () => checkDiagnostics(true));
 byId("connect-gmail").addEventListener("click", () => gmailOperation("connect"));
 byId("disconnect-gmail").addEventListener("click", () => gmailOperation("disconnect"));
+byId("connect-calendar").addEventListener("click", () => calendarOperation("connect"));
+byId("refresh-calendar").addEventListener("click", () => calendarOperation("events"));
+byId("disconnect-calendar").addEventListener("click", () => calendarOperation("disconnect"));
+byId("calendar-today").addEventListener("click", () => selectCalendarPeriod("today"));
+byId("calendar-week").addEventListener("click", () => selectCalendarPeriod("week"));
 
 renderLanguage();
 loadTasks();
+request("/api/calendar").then((data) => {
+  if (!state.calendar.statusChecked) {
+    state.calendar.statusChecked = true;
+    state.calendar.connected = data.connected;
+    renderCalendar();
+  }
+}).catch((error) => {
+  if (!state.calendar.statusChecked) notice("calendar-notice", error.message, true);
+});
 request("/api/gmail").then((data) => {
   if (!state.gmailBusy) {
     state.gmail = data;

@@ -290,7 +290,7 @@ class GmailAuthorizationTests(unittest.TestCase):
         self.assertEqual(logger.disabled, disabled_before)
 
     def test_unsupported_scope_fails_before_reading_client_config(self):
-        with patch("src.assistant.gmail._load_client_config") as load:
+        with patch("src.assistant.google_oauth._load_client_config") as load:
             with self.assertRaisesRegex(GmailError, "does not support the requested Gmail permission"):
                 authorize_gmail(self.config, scope="https://mail.google.com/")
         load.assert_not_called()
