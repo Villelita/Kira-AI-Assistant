@@ -6,6 +6,7 @@
   <title>Kira</title>
   <link rel="stylesheet" href="/panel.css">
   <script defer src="/reminder-draft.js"></script>
+  <script defer src="/calendar-view.js"></script>
   <script defer src="/panel.js"></script>
 </head>
 <body>
@@ -61,6 +62,7 @@
           <button id="tab-home" type="button" role="tab" aria-selected="true" aria-controls="view-home" data-view="home"><span class="icon icon-summary" aria-hidden="true"></span><span data-text="overviewTab">Resumen</span></button>
           <button id="tab-tasks" type="button" role="tab" aria-selected="false" aria-controls="view-tasks" data-view="tasks" tabindex="-1"><span class="icon icon-tasks" aria-hidden="true"></span><span data-text="tasks">Tareas</span></button>
           <button id="tab-gmail" type="button" role="tab" aria-selected="false" aria-controls="view-gmail" data-view="gmail" tabindex="-1"><span class="icon icon-mail" aria-hidden="true"></span>Gmail</button>
+          <button id="tab-calendar" type="button" role="tab" aria-selected="false" aria-controls="view-calendar" data-view="calendar" tabindex="-1" data-text="calendarTab">Calendario</button>
           <button id="tab-chat" type="button" role="tab" aria-selected="false" aria-controls="view-chat" data-view="chat" tabindex="-1" data-text="chatTab">Chat</button>
           <button id="tab-image" type="button" role="tab" aria-selected="false" aria-controls="view-image" data-view="image" tabindex="-1" data-text="imageTab">Imagen</button>
         </div>
@@ -133,6 +135,28 @@
             </section>
             <section id="gmail-review" class="card review-card" data-aria="review" aria-label="Vista previa del correo" aria-live="polite"></section>
           </div>
+        </section>
+        <section id="view-calendar" role="tabpanel" aria-labelledby="tab-calendar" hidden>
+          <div class="pane-actions">
+            <p data-text="calendarHelp">Calendario principal · Solo lectura</p>
+            <div class="actions">
+              <button id="connect-calendar" class="button primary" type="button" data-text="calendarConnect">Conectar Google Calendar</button>
+              <button id="refresh-calendar" class="button" type="button" data-text="refresh" hidden>Actualizar</button>
+              <button id="disconnect-calendar" class="button" type="button" data-text="disconnect" hidden>Desconectar</button>
+            </div>
+          </div>
+          <p id="calendar-notice" class="notice" role="status" hidden></p>
+          <section class="card calendar-agenda" aria-labelledby="calendar-title">
+            <div class="card-heading">
+              <h3 id="calendar-title" data-text="calendarAgenda">Agenda</h3>
+              <div class="actions">
+                <button id="calendar-today" class="button" type="button" data-text="calendarToday" aria-pressed="true">Hoy</button>
+                <button id="calendar-week" class="button" type="button" data-text="calendarWeek" aria-pressed="false">Esta semana</button>
+              </div>
+            </div>
+            <p id="calendar-window" class="muted" hidden></p>
+            <ul id="calendar-events" class="rows calendar-events" aria-live="polite"></ul>
+          </section>
         </section>
         <section id="view-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
           <div class="pane-actions">

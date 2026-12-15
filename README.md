@@ -18,7 +18,7 @@ Double-click `scripts/open-dashboard.cmd` in File Explorer, or run it from the p
 & .\scripts\open-dashboard.cmd
 ```
 
-The dashboard opens in your browser on this computer. The start screen pairs a voice console with **Overview**, **Tasks**, **Gmail**, **Chat**, and **Image** tabs. **Overview** shows task counts, the first two active tasks, and a shortcut to the most recent email when Gmail is connected. **Tasks** lets you create, filter, and complete the tasks stored in the same local database used by the CLI. **Gmail** lets you authorize read access, choose a recent message, review its summary and suggested tasks, and confirm a save.
+The dashboard opens in your browser on this computer. The start screen pairs a voice console with **Overview**, **Tasks**, **Gmail**, **Calendar**, **Chat**, and **Image** tabs. **Overview** shows task counts, the first two active tasks, and a shortcut to the most recent email when Gmail is connected. **Tasks** manages the tasks shared with the CLI, **Gmail** reviews mail, and **Calendar** shows the primary Google calendar after consent.
 
 In **Overview** (**Resumen**), select **Check local engines** (**Comprobar motores locales**) to check for the prerequisites for Chat, transcription, speech synthesis, and OCR. **Run tests** (**Ejecutar pruebas**) verifies the detected engines with bundled synthetic samples and shows an outcome and duration for each probe. [Engine diagnostic evaluation](docs/ENGINE_DIAGNOSTICS_EVALUATION.md)
 
@@ -37,7 +37,13 @@ On a fresh checkout, prepare the portable speech and chat engines and their mode
 
 See [local speech evaluation](docs/VOICE_EVALUATION.md) and [dashboard chat evaluation](docs/DASHBOARD_CHAT_EVALUATION.md) for the tested setup, measured results, and reproduction commands.
 
-Use **English** or **Español** in the top bar to change the interface language. The browser remembers the preference for the dashboard address. Leave the launcher window open while using the dashboard. Close it or press Ctrl+C inside it to stop the dashboard and clear its Gmail session. [Dashboard evaluation](docs/DASHBOARD_EVALUATION.md)
+Use **English** or **Español** in the top bar to change the interface language. The browser remembers the preference for the dashboard address. Leave the launcher window open while using the dashboard. Close it or press Ctrl+C inside it to stop the dashboard and clear its Google sessions. [Dashboard evaluation](docs/DASHBOARD_EVALUATION.md)
+
+### Read your Google Calendar
+
+Enable the Google Calendar API in the Cloud project that owns your existing desktop OAuth client. In the local panel, open **Calendar** (**Calendario**) and select **Connect Google Calendar**. Approve the Calendar read scope for the account you want Kira to use. The dashboard uses the same local client JSON configured for Gmail and holds a separate Calendar session. [Setup and evaluation](docs/GOOGLE_CALENDAR_EVALUATION.md#live-setup)
+
+Choose **Today** or **This week**, or type `¿Qué tengo hoy?` or `¿Qué citas tengo esta semana?` in **Chat**. Typed calendar questions open the schedule in **Calendar**. The week runs Monday through Sunday in the browser's time zone.
 
 ### Listen to a chat reply
 

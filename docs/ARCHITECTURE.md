@@ -273,6 +273,14 @@ The initial Python environment lacked the Google OAuth libraries. The approved G
 
 A Gmail metadata fixture verified an `INBOX` label filter, repeated metadata header parameters, an accented MIME subject, and conversion of the provider timestamp including milliseconds. The [evaluation](GMAIL_INBOX_EVALUATION.md) records the simulated OAuth and Gmail run and the owner's live confirmation.
 
+## Phase 3 Google Calendar reading
+
+The dashboard connects the selected Google account with the desktop OAuth client already configured for Gmail. The Calendar adapter requests only `calendar.events.owned.readonly` and keeps its access token in process memory. Its fixed GET endpoint lists events in `primary`, expands recurring instances, requests partial fields, and limits pages, response bytes, and returned rows. A narrow owned-event scope and the fixed primary path reduce access compared with reading every subscribed calendar. [Calendar scopes](https://developers.google.com/workspace/calendar/api/auth) · [Event listing](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)
+
+The browser calculates local midnight boundaries and transmits both civil dates and UTC instants. Timed events overlap the selected range when their start precedes its end and their end follows its start. All-day events use the same inequality on civil dates and keep the provider's exclusive end date. The provider query margin covers possible calendar time zones for all-day matching. The adapter applies the exact range before returning the agenda. The browser displays timed events locally and labels all-day events without UTC conversion. [Google Calendar time zone semantics](https://developers.google.com/workspace/calendar/api/concepts/events-calendars) · [Google Calendar evaluation](GOOGLE_CALENDAR_EVALUATION.md)
+
+An explicit typed query in Chat selects the agenda period. The browser navigates to Calendar and uses the same authenticated endpoint as the period controls. Imported text follows the ordinary Chat path. Calendar entries never enter the model prompt through this workflow.
+
 ## Local browser dashboard
 
 `scripts/open-dashboard.cmd` starts `src.assistant.dashboard`. The Python standard-library server serves local HTML, CSS, and JavaScript on `127.0.0.1:8765` by default. The client adapts to narrow windows, translates interface labels and messages between Spanish and English, formats dates with the active locale, and stores the language preference for the dashboard origin in browser storage. The header and the local SQLite database drive status and item counts.

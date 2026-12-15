@@ -12,13 +12,14 @@ import { promisify } from "node:util";
 const execute = promisify(execFile);
 
 const dashboardFixture = `
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from os import environ
 from time import sleep
 from unittest.mock import patch
 
 from src.assistant.chat import Completion, GenerationCancelled, InferenceError
+from src.assistant.calendar import GoogleCalendar
 from src.assistant.dashboard import main
 from src.assistant.diagnostics import diagnose
 from src.assistant.gmail import InboxEntry
@@ -85,6 +86,21 @@ def recognize_image(data, mime, language):
     assert language == "en" and mime == "image/jpeg" and data[:3].hex() == "ffd8ff"
     return "Your appointment is on Tuesday at 9:30 AM."
 
+def calendar_fixture(calendar, params):
+    assert params["timeZone"] == "UTC" and params["singleEvents"] == "true"
+    day = datetime.fromisoformat(params["timeMin"]).date() + timedelta(days=1)
+    yesterday = day - timedelta(days=1)
+    tomorrow = day + timedelta(days=1)
+    after_tomorrow = day + timedelta(days=2)
+    return {"items": [
+        {"id": "all-day", "summary": "<b>Capacitación</b>", "start": {"date": day.isoformat()},
+         "end": {"date": tomorrow.isoformat()}},
+        {"id": "crosses", "summary": "Turno nocturno", "start": {"dateTime": f"{yesterday}T23:30:00-06:00"},
+         "end": {"dateTime": f"{day}T00:30:00-06:00"}},
+        {"id": "outside-today", "summary": "Revisión de la semana", "start": {"date": tomorrow.isoformat()},
+         "end": {"date": after_tomorrow.isoformat()}},
+    ]}
+
 real_vision = LocalImageVision.answer
 
 def answer_image(self, data, mime, question, language, *, cancel):
@@ -108,6 +124,8 @@ def diagnose_fixture(_voice, _speech, _image, *, run):
     ]}
 
 with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"), \\
+     patch("src.assistant.dashboard.authorize_calendar", return_value="synthetic-calendar"), \\
+     patch.object(GoogleCalendar, "_get", calendar_fixture), \\
      patch("src.assistant.dashboard.GmailInbox") as inbox, \\
      patch("src.assistant.dashboard.LocalWhisper") as voice, \\
      patch("src.assistant.dashboard.LocalLlamaCompletion") as chat, \\
@@ -147,7 +165,7 @@ async function until(check, description, timeout = 8000) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-test("local dashboard voice, chat, supervised reminders, OCR, image questions, diagnostics, Tasks and Gmail", { timeout: 235000 }, async (context) => {
+test("local dashboard voice, chat, calendar, reminders, image workflows, diagnostics, Tasks and Gmail", { timeout: 235000 }, async (context) => {
   const browser = process.env.DASHBOARD_BROWSER || [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -900,6 +918,82 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   await until(async () => await content("count-open") === "1", "confirmed Gmail task");
   await click("disconnect-gmail");
   await until(async () => await content("home-gmail-title") === "Abrir Gmail", "cleared Gmail shortcut");
+
+  await send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" });
+  const localDays = await evaluate(`['2026-03-08T16:00:00Z', '2026-11-01T16:00:00Z'].map((value) => {
+    const range = calendarWindow('today', new Date(value));
+    return (Date.parse(range.end_utc) - Date.parse(range.start_utc)) / 3600000;
+  })`);
+  assert.deepEqual(localDays, [23, 25]);
+  const repeatedHour = await evaluate(`calendarEventTimes({
+    start: '2026-11-01T05:30:00Z', end: '2026-11-01T06:30:00Z', all_day: false,
+  }, 'en-US')`);
+  assert.match(repeatedHour, /GMT-4.*GMT-5/);
+  await send("Emulation.setTimezoneOverride", { timezoneId: "America/Mexico_City" });
+  const sampleWeek = await evaluate("calendarWindow('week', new Date('2026-12-14T01:00:00Z'))");
+  assert.deepEqual(sampleWeek, { first: "2026-12-07", stop: "2026-12-14",
+    start_utc: "2026-12-07T06:00:00.000Z", end_utc: "2026-12-14T06:00:00.000Z" });
+  await click("tab-calendar");
+  assert.equal(await content("tab-calendar"), "Calendario");
+  assert.equal(requests.filter((path) => path === "/api/calendar/events").length, 0);
+  await click("tab-chat");
+  await draft("");
+  await draft("¿Qué tengo hoy?");
+  const chatBeforeCalendar = requests.filter((path) => path === "/api/chat/stream").length;
+  await click("chat-send");
+  await until(() => evaluate("state.view === 'calendar'"), "calendar question from Chat");
+  assert.ok(!requests.includes("/api/calendar/connect"));
+  assert.equal(requests.filter((path) => path === "/api/chat/stream").length, chatBeforeCalendar);
+
+  const calendarStart = performance.now();
+  await click("connect-calendar");
+  await until(async () => (await content("calendar-events")).includes("Turno nocturno"), "today's calendar events");
+  const todayText = await content("calendar-events");
+  assert.match(todayText, /<b>Capacitación<\/b>Todo el día/);
+  assert.doesNotMatch(todayText, /Revisión de la semana/);
+  assert.equal(await evaluate("document.querySelector('#calendar-events b') === null"), true);
+  assert.equal(await evaluate("document.querySelector('#calendar-today').getAttribute('aria-pressed')"), "true");
+  assert.match(await content("calendar-window"), /America\/Mexico_City/);
+  const todayTimes = await evaluate("Array.from(document.querySelectorAll('#calendar-events .row-date'), (row) => row.textContent)");
+  assert.match(todayTimes[0], /23:30|11:30\s*p\.?\s*m\.?/i);
+  assert.match(todayTimes[0], /0{1,2}:30|12:30\s*a\.?\s*m\.?/i);
+  assert.match(todayTimes[1], /Todo el día/);
+  context.diagnostic(`Synthetic Calendar connect and Today to displayed events: ${(performance.now() - calendarStart).toFixed(0)} ms.`);
+
+  await click("tab-chat");
+  await draft("¿Qué citas tengo esta semana?");
+  const weekQueryStart = performance.now();
+  await click("chat-send");
+  await until(async () => (await content("calendar-events")).includes("Revisión de la semana"), "weekly calendar question");
+  context.diagnostic(`Synthetic Calendar Chat question to weekly events: ${(performance.now() - weekQueryStart).toFixed(0)} ms.`);
+  assert.equal(await evaluate("state.view"), "calendar");
+  assert.equal(requests.filter((path) => path === "/api/chat/stream").length, chatBeforeCalendar);
+  assert.equal(requests.filter((path) => path === "/api/calendar/events").length, 2);
+  await click("language");
+  assert.equal(await content("tab-calendar"), "Calendar");
+  assert.equal(await content("calendar-week"), "This week");
+  assert.match(await content("calendar-events"), /All day/);
+  await click("language");
+  for (const width of [390, 320]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `Calendar overflows at ${width}px`);
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+  await click("disconnect-calendar");
+  await until(async () => (await content("calendar-events")).includes("Conecta Google Calendar"), "calendar disconnected");
+  assert.doesNotMatch(await content("calendar-events"), /Capacitación|Turno nocturno/);
+  assert.equal(await evaluate("calendarPeriod('Crea una cita hoy')"), null);
+  if (!realChat) {
+    await click("tab-chat");
+    await draft("");
+    await evaluate("openChatDraft('¿Qué tengo hoy?')");
+    await click("chat-send");
+    await until(() => requests.filter((path) => path === "/api/chat/stream").length === chatBeforeCalendar + 1,
+      "imported calendar-like text stays in ordinary chat");
+    assert.equal(requests.filter((path) => path === "/api/calendar/events").length, 2);
+    assert.equal(await evaluate("state.view"), "chat");
+    await until(() => evaluate("!state.chatRun"), "completed imported text reply");
+  }
 
   await click("tab-home");
   assert.ok(!requests.includes("/api/diagnostics"));

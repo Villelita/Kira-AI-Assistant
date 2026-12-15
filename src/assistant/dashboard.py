@@ -7,7 +7,7 @@ import sqlite3
 import sys
 import webbrowser
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -21,6 +21,7 @@ from typing import Any
 from unicodedata import category
 from urllib.parse import unquote
 
+from .calendar import CalendarError, CalendarWindow, GoogleCalendar, authorize_calendar
 from .chat import ContextBudgetExceeded, GenerationCancelled, InferenceError, InferenceUnavailable, Turn, respond
 from .commitments import Candidate, MAX_CANDIDATES, extract_mail_commitments
 from .diagnostics import diagnose
@@ -47,6 +48,7 @@ _ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/panel.css": ("panel.css", "text/css; charset=utf-8"),
     "/panel.js": ("panel.js", "text/javascript; charset=utf-8"),
+    "/calendar-view.js": ("calendar-view.js", "text/javascript; charset=utf-8"),
     "/reminder-draft.js": ("reminder-draft.js", "text/javascript; charset=utf-8"),
     "/voice-capture.js": ("voice-capture.js", "text/javascript; charset=utf-8"),
 }
@@ -145,6 +147,8 @@ class Dashboard:
         self._image_lock = Lock()
         self._active_image: tuple[str, Event] | None = None
         self._gmail_lock = Lock()
+        self._calendar_lock = Lock()
+        self._calendar: GoogleCalendar | None = None
         self._inbox: GmailInbox | None = None
         self._messages: list[dict] = []
         self._review: _PendingReview | None = None
@@ -354,6 +358,52 @@ class Dashboard:
         finally:
             self._gmail_lock.release()
 
+    @contextmanager
+    def _calendar_operation(self):
+        if not self._calendar_lock.acquire(blocking=False):
+            raise PanelError(HTTPStatus.CONFLICT, "calendarBusy")
+        try:
+            yield
+        except CalendarError as error:
+            code = str(error)
+            if code == "calendarExpired":
+                self._calendar = None
+            status = {
+                "calendarInvalid": HTTPStatus.BAD_REQUEST, "calendarAccess": HTTPStatus.FORBIDDEN,
+                "calendarExpired": HTTPStatus.CONFLICT, "calendarLimited": HTTPStatus.TOO_MANY_REQUESTS,
+            }.get(code, HTTPStatus.BAD_GATEWAY)
+            raise PanelError(status, code) from None
+        finally:
+            self._calendar_lock.release()
+
+    def calendar_status(self) -> dict:
+        return {"connected": self._calendar is not None}
+
+    def connect_calendar(self, payload: dict) -> dict:
+        if payload:
+            raise PanelError(HTTPStatus.BAD_REQUEST, "calendarInvalid")
+        with self._calendar_operation():
+            if self._calendar is None:
+                if not self.client_config.is_file():
+                    raise PanelError(HTTPStatus.CONFLICT, "calendarConfig")
+                self._calendar = GoogleCalendar(authorize_calendar(self.client_config))
+            return self.calendar_status()
+
+    def disconnect_calendar(self, payload: dict) -> dict:
+        if payload:
+            raise PanelError(HTTPStatus.BAD_REQUEST, "calendarInvalid")
+        with self._calendar_operation():
+            self._calendar = None
+            return self.calendar_status()
+
+    def calendar_events(self, payload: dict) -> dict:
+        with self._calendar_operation():
+            window = CalendarWindow.from_request(payload)
+            if self._calendar is None:
+                raise PanelError(HTTPStatus.CONFLICT, "calendarDisconnected")
+            events, incomplete = self._calendar.list_events(window)
+            return {"events": [asdict(event) for event in events], "incomplete": incomplete}
+
     def _clear_gmail(self) -> dict:
         self._inbox = None
         self._messages = []
@@ -545,6 +595,7 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 return
             route = {
                 "/api/tasks": panel.list_tasks, "/api/gmail": panel.gmail_status, "/api/voice": panel.voice_status,
+                "/api/calendar": panel.calendar_status,
                 "/api/diagnostics": panel.engine_status,
             }.get(self.path)
             if route is not None:
@@ -608,6 +659,8 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 "/api/voice/live/start": panel.live_voice.start, "/api/voice/live/cancel": panel.live_voice.cancel,
                 "/api/diagnostics": panel.test_engines,
                 "/api/tasks/add": panel.add_task, "/api/tasks/complete": panel.complete_task,
+                "/api/calendar/connect": panel.connect_calendar, "/api/calendar/disconnect": panel.disconnect_calendar,
+                "/api/calendar/events": panel.calendar_events,
                 "/api/gmail/connect": panel.connect, "/api/gmail/disconnect": panel.disconnect,
                 "/api/gmail/review": panel.review_message, "/api/gmail/save": panel.save_suggestion,
             }.get(self.path)

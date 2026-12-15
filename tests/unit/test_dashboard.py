@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from urllib.parse import quote
 from unittest.mock import patch
 
+from src.assistant.calendar import CalendarError, CalendarEvent
 from src.assistant.chat import CONTEXT_TOKENS, Completion, GenerationCancelled, InferenceError, InferenceUnavailable
 from src.assistant.dashboard import _MAX_CHAT_BYTES, Dashboard, _DashboardRequest
 from src.assistant.gmail import GMAIL_READ_SCOPE, InboxEntry
@@ -306,6 +307,54 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("textContent", script[1])
         self.assertNotIn("innerHTML", script[1])
         self.assertEqual(self.request("/notes.txt")[0], 404)
+
+    def test_calendar_session_reads_explicitly_and_disconnects_independently_of_gmail(self):
+        self.credentials.write_text("{}", encoding="utf-8")
+        window = {"first": "2026-12-14", "stop": "2026-12-15",
+                  "start_utc": "2026-12-14T06:00:00Z", "end_utc": "2026-12-15T06:00:00Z"}
+        events_route = "/api/calendar/events"
+        connect_route = "/api/calendar/connect"
+        with patch("src.assistant.dashboard.authorize_calendar", return_value="synthetic-calendar-token") as consent, \
+                patch("src.assistant.dashboard.GoogleCalendar") as calendar:
+            self.assertEqual(self.request("/api/calendar")[:2], (200, {"connected": False}))
+            self.assertEqual(self.request(connect_route, method="POST", data={}, authenticated=False)[0], 401)
+            self.assertEqual(self.request(events_route, method="POST", data=window,
+                                          headers={"Origin": "https://example.invalid"})[0], 403)
+            self.assertEqual(self.post(events_route, window), (409, {"error": "calendarDisconnected"}))
+            self.assertEqual(self.post(connect_route, {"scope": "write"}), (400, {"error": "calendarInvalid"}))
+            consent.assert_not_called()
+            calendar.assert_not_called()
+            self.assertEqual(self.post(connect_route, {}), (200, {"connected": True}))
+            consent.assert_called_once_with(self.credentials)
+            self.assertEqual(self.post(connect_route, {}), (200, {"connected": True}))
+            consent.assert_called_once()
+            calendar.assert_called_once_with("synthetic-calendar-token")
+            with self.server.panel._calendar_lock:
+                self.assertEqual(self.post(events_route, window), (409, {"error": "calendarBusy"}))
+            calendar.return_value.list_events.assert_not_called()
+            calendar.return_value.list_events.return_value = ([CalendarEvent("<b>Agenda</b>", "2026-12-14",
+                                                                           "2026-12-15", True)], False)
+            status, data, headers = self.request(events_route, method="POST", data=window)
+            self.assertEqual((status, data["events"][0]["title"], headers["Cache-Control"]),
+                             (200, "<b>Agenda</b>", "no-store"))
+            self.assertEqual(self.post("/api/calendar/create", {}), (404, {"error": "notFound"}))
+            self.assertEqual(self.post("/api/calendar/disconnect", {}), (200, {"connected": False}))
+            self.assertEqual(self.post(events_route, window), (409, {"error": "calendarDisconnected"}))
+        self.assertEqual(self.request("/api/gmail")[:2], (200, {"connected": False, "messages": []}))
+        self.assertFalse(self.database.exists())
+
+    def test_calendar_expiration_clears_only_its_session(self):
+        window = {"first": "2026-12-14", "stop": "2026-12-15",
+                  "start_utc": "2026-12-14T06:00:00Z", "end_utc": "2026-12-15T06:00:00Z"}
+        panel = self.server.panel
+        panel._inbox = object()
+        with patch("src.assistant.dashboard.GoogleCalendar") as calendar:
+            panel._calendar = calendar.return_value
+            calendar.return_value.list_events.side_effect = CalendarError("calendarExpired")
+            self.assertEqual(self.post("/api/calendar/events", window), (409, {"error": "calendarExpired"}))
+            self.assertEqual(self.request("/api/calendar")[:2], (200, {"connected": False}))
+            self.assertEqual(self.request("/api/gmail")[:2], (200, {"connected": True, "messages": []}))
+        self.assertFalse(panel._calendar_lock.locked())
 
     def test_image_question_checks_request_boundary_and_streams_plain_answer(self):
         path = "/api/image/ask"
