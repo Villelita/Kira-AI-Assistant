@@ -128,13 +128,13 @@ def draft_mail(path: Path, instruction: str) -> MailDraft:
     return draft_reply(inspect_mail(path, for_reply=True), instruction)
 
 
-def _reply_subject(original_subject: str) -> str:
+def reply_subject(original_subject: str) -> str:
     subject = original_subject.strip() or "(sin asunto)"
     return subject if subject.casefold().startswith("re:") else f"Re: {subject}"
 
 
 def acknowledge_mail(target: ReplyTarget, original_subject: str) -> MailDraft:
-    return MailDraft(target, _reply_subject(original_subject), "Gracias por tu correo. Confirmo que lo recibí.")
+    return MailDraft(target, reply_subject(original_subject), "Gracias por tu correo. Confirmo que lo recibí.")
 
 
 def _reply_prompt(subject: str, lines: list[str], instruction: str, *, excerpt: bool = False) -> str:
@@ -189,4 +189,4 @@ def draft_reply(preview: MailPreview, instruction: str) -> MailDraft:
     prompt, source, limited = _prompt_context(original_subject, lines, instruction)
     body = _draft_body(complete_structured(prompt, _SCHEMA, _REPLY_TOKENS))
     _check_body(body, instruction, source)
-    return MailDraft(target, _reply_subject(original_subject), body, context_limited=limited)
+    return MailDraft(target, reply_subject(original_subject), body, context_limited=limited)

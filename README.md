@@ -57,6 +57,10 @@ Paste a direct HTTPS URL from `docs.python.org` or `developer.mozilla.org` into 
 
 Type `Busca en mis documentos sala del taller de datos` or `Search my documents for workshop room` and select **Send**. Kira shows up to three matches, with the original file path and line numbers, from the snapshots already in its local index. Use the existing `index add` command to add or refresh documents. The dashboard and CLI use `.local/knowledge.sqlite3` by default. Pass the same `--knowledge-db` path to both entry points when using a different index. [Index setup](#index-and-ask-about-local-documents) · [MCP document search evaluation](docs/MCP_DOCUMENT_SEARCH_EVALUATION.md)
 
+### Review and send a Gmail reply
+
+In **Gmail**, open a message, select **Reply**, and write a plain-text response. **Review email** requests separate Gmail send consent if needed and shows the verified sending account, recipient, subject, and exact message. Select **Confirm and send** to submit the reviewed version. Editing requires a fresh review. If the outcome is uncertain, look in Gmail **Sent** for the reply. The dashboard blocks further Kira sends for that source message. The first evaluation used simulated Gmail. [Supervised Gmail send evaluation](docs/GMAIL_SEND_EVALUATION.md)
+
 ### Listen to a chat reply
 
 From the project root, use the existing `.venv` and install the optional speech engine and verified model.

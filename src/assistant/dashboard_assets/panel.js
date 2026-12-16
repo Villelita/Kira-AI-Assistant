@@ -147,6 +147,22 @@ const strings = {
     gmailMessageMissing: "El correo ya no está en la lista. Actualiza Gmail.", gmailBody: "No pude leer el contenido de este correo.",
     gmailReviewExpired: "Vuelve a seleccionar el correo y revisa la sugerencia antes de guardarla.",
     gmailConfirmation: "Confirma el guardado para continuar.", gmailSuggestionMissing: "No encontré esa sugerencia en el correo.",
+    gmailReplyOpen: "Responder", gmailReplyTitle: "Responder por Gmail", gmailReplyBody: "Mensaje",
+    gmailReplyHelp: "Google puede pedir permiso de envío al revisar. Después confirmarás el correo exacto.",
+    gmailReplyCheck: "Revisa este correo antes de enviarlo", gmailReplyFrom: "De", gmailReplyTo: "Para", gmailReplySubject: "Asunto",
+    gmailReplyClose: "Cancelar", gmailReplyDismiss: "Cerrar", gmailReplyEdit: "Editar",
+    gmailReplyReview: "Revisar envío", gmailReplySend: "Confirmar y enviar",
+    gmailReplyChecking: "Preparando la vista previa. Si Google abre una ventana, revisa el permiso de envío.",
+    gmailReplySending: "Enviando a Gmail…", gmailReplySent: "Gmail aceptó el correo.",
+    gmailSendBody: "Escribe un mensaje de hasta 4,000 caracteres.",
+    gmailSendAccount: "La cuenta autorizada para enviar debe coincidir con la bandeja abierta en Kira.",
+    gmailSendIneligible: "Este correo no admite una respuesta directa de Kira.",
+    gmailSendExpired: "La confirmación venció o cambió. Vuelve a revisar el correo.",
+    gmailSendConfirm: "Confirma el envío desde la vista previa.",
+    gmailSendPermission: "Google no concedió o rechazó el permiso de envío. Vuelve a revisar el correo para autorizarlo.",
+    gmailSendRejected: "Gmail rechazó el envío. Revisa los datos antes de intentarlo de nuevo.",
+    gmailSendUnknown: "No se pudo confirmar el envío. Revisa Enviados en Gmail antes de volver a responder a este correo.",
+    gmailSendAlready: "Gmail ya aceptó esta misma respuesta. Puedes buscarla en Enviados.",
     calendarTab: "Calendario", calendarHelp: "Calendario principal · Solo lectura",
     calendarConnect: "Conectar Google Calendar", calendarAgenda: "Agenda",
     calendarToday: "Hoy", calendarWeek: "Esta semana", calendarAllDay: "Todo el día",
@@ -312,6 +328,22 @@ const strings = {
     gmailMessageMissing: "That email is no longer in the list. Refresh Gmail.", gmailBody: "Could not read this email’s contents.",
     gmailReviewExpired: "Select the email again and review the suggestion before saving.",
     gmailConfirmation: "Confirm the save to continue.", gmailSuggestionMissing: "That suggestion was not found in the email.",
+    gmailReplyOpen: "Reply", gmailReplyTitle: "Reply through Gmail", gmailReplyBody: "Message",
+    gmailReplyHelp: "Google may request send access during review. You will then confirm the exact email.",
+    gmailReplyCheck: "Review this email before sending", gmailReplyFrom: "From", gmailReplyTo: "To", gmailReplySubject: "Subject",
+    gmailReplyClose: "Cancel", gmailReplyDismiss: "Close", gmailReplyEdit: "Edit",
+    gmailReplyReview: "Review email", gmailReplySend: "Confirm and send",
+    gmailReplyChecking: "Preparing the preview. If Google opens a window, review the send permission.",
+    gmailReplySending: "Sending to Gmail…", gmailReplySent: "Gmail accepted the email.",
+    gmailSendBody: "Enter a message of up to 4,000 characters.",
+    gmailSendAccount: "The account authorized to send must match the inbox open in Kira.",
+    gmailSendIneligible: "Kira cannot send a direct reply to this email.",
+    gmailSendExpired: "The confirmation expired or changed. Review the email again.",
+    gmailSendConfirm: "Confirm the send from the preview.",
+    gmailSendPermission: "Google did not grant or rejected the send permission. Review the email again to authorize it.",
+    gmailSendRejected: "Gmail rejected the send. Review the details before trying again.",
+    gmailSendUnknown: "The send could not be confirmed. Check Sent in Gmail before replying to this email again.",
+    gmailSendAlready: "Gmail already accepted this exact reply. Look for it in Sent.",
     calendarTab: "Calendar", calendarHelp: "Primary calendar · Read only",
     calendarConnect: "Connect Google Calendar", calendarAgenda: "Agenda",
     calendarToday: "Today", calendarWeek: "This week", calendarAllDay: "All day",
@@ -379,7 +411,7 @@ const state = {
   imageRun: null, imageVisionStatus: null,
   diagnostics: { engines: null, busy: false, status: null, error: false },
   tasks: [], loadingTasks: true, taskError: null, taskBusy: false,
-  gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null,
+  gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null, gmailReply: null,
   calendar: { connected: false, busy: false, statusChecked: false, period: "today", window: null, events: [] },
   confirmation: null, saving: false, notices: {},
 };
@@ -404,7 +436,7 @@ function displayDate(value) {
 }
 
 function renderNotices() {
-  for (const id of ["session-notice", "task-notice", "gmail-notice", "calendar-notice", "confirm-notice",
+  for (const id of ["session-notice", "task-notice", "gmail-notice", "calendar-notice", "confirm-notice", "gmail-reply-notice",
     "reminder-status", "appointment-status"]) {
     const node = byId(id);
     const detail = state.notices[id];
@@ -1685,6 +1717,11 @@ function renderReview() {
     return;
   }
   card.replaceChildren(element("h3", "", review.subject || translate("noSubject")));
+  const reply = element("button", "button", translate("gmailReplyOpen"));
+  reply.id = "open-gmail-reply";
+  reply.type = "button";
+  reply.addEventListener("click", openGmailReply);
+  card.append(reply);
   if (review.html) card.append(element("p", "muted", translate("html")));
   if (review.body_issue) {
     card.append(element("p", "empty", translate("noBody")));
@@ -1849,6 +1886,122 @@ async function gmailOperation(path, id) {
 
 function openMessage(id) { gmailOperation("review", id); }
 
+const gmailReplyDialog = byId("gmail-reply-dialog");
+
+function renderGmailReply() {
+  const reply = state.gmailReply;
+  if (!reply) return;
+  const { preview, busy, finished } = reply;
+  byId("gmail-reply-editor").hidden = Boolean(preview || finished);
+  byId("gmail-reply-preview").hidden = !preview;
+  byId("gmail-reply-body").disabled = busy;
+  byId("gmail-reply-review").hidden = Boolean(preview || finished);
+  byId("gmail-reply-edit").hidden = !preview || finished;
+  byId("gmail-reply-send").hidden = !preview || finished;
+  for (const key of ["review", "edit", "send", "cancel"]) byId(`gmail-reply-${key}`).disabled = busy;
+  byId("gmail-reply-cancel").textContent = translate(finished ? "gmailReplyDismiss" : "gmailReplyClose");
+  for (const [key, field] of [["from", "sender"], ["to", "recipient"], ["subject", "subject"], ["text", "body"]]) {
+    byId(`gmail-reply-${key}`).textContent = preview?.[field] || "";
+  }
+}
+
+function openGmailReply() {
+  if (state.gmailBusy || !state.review || gmailReplyDialog.open) return;
+  state.gmailReply = { review: state.review.review, preview: null, busy: false, finished: false };
+  byId("gmail-reply-body").value = "";
+  notice("gmail-reply-notice", null);
+  renderGmailReply();
+  gmailReplyDialog.showModal();
+  byId("gmail-reply-body").focus();
+}
+
+async function prepareGmailReply(event) {
+  event.preventDefault();
+  const reply = state.gmailReply;
+  if (!reply || reply.busy || reply.preview || reply.finished) return;
+  const body = byId("gmail-reply-body").value;
+  reply.busy = true;
+  notice("gmail-reply-notice", "gmailReplyChecking");
+  renderGmailReply();
+  try {
+    reply.preview = await request("/api/gmail/reply/preview", { review: reply.review, body });
+    notice("gmail-reply-notice", null);
+  } catch (error) {
+    reply.finished = ["gmailSendUnknown", "gmailSendAlready", "gmailSendIneligible", "gmailSendExpired"].includes(error.message);
+    notice("gmail-reply-notice", error.message, true);
+  } finally {
+    reply.busy = false;
+    renderGmailReply();
+    if (reply.preview) byId("gmail-reply-review-heading").focus();
+  }
+}
+
+async function leaveGmailReply(edit = false) {
+  const reply = state.gmailReply;
+  if (!reply || reply.busy) return;
+  if (!reply.preview || reply.finished) {
+    gmailReplyDialog.close();
+    return;
+  }
+  reply.busy = true;
+  renderGmailReply();
+  try {
+    await request("/api/gmail/reply/cancel", { confirmation: reply.preview.confirmation });
+  } catch (error) {
+    if (error.message !== "gmailSendExpired") {
+      notice("gmail-reply-notice", error.message, true);
+      return;
+    }
+  } finally {
+    reply.busy = false;
+    renderGmailReply();
+  }
+  reply.preview = null;
+  if (edit) {
+    notice("gmail-reply-notice", null);
+    renderGmailReply();
+    byId("gmail-reply-body").focus();
+  } else gmailReplyDialog.close();
+}
+
+async function confirmGmailReply() {
+  const reply = state.gmailReply;
+  if (!reply?.preview || reply.busy || reply.finished) return;
+  reply.busy = true;
+  notice("gmail-reply-notice", "gmailReplySending");
+  renderGmailReply();
+  try {
+    await request("/api/gmail/reply/confirm", { confirmation: reply.preview.confirmation, confirmed: true });
+    gmailReplyDialog.close();
+    notice("gmail-notice", "gmailReplySent");
+  } catch (error) {
+    const definite = ["gmailSendExpired", "gmailSendPermission", "gmailSendRejected", "gmailSendAlready", "gmailSendAccount"];
+    const key = definite.includes(error.message) ? error.message : "gmailSendUnknown";
+    reply.finished = key === "gmailSendUnknown" || key === "gmailSendAlready";
+    if (!reply.finished) reply.preview = null;
+    notice("gmail-reply-notice", key, true);
+  } finally {
+    reply.busy = false;
+    renderGmailReply();
+  }
+}
+
+byId("gmail-reply-form").addEventListener("submit", prepareGmailReply);
+byId("gmail-reply-edit").addEventListener("click", () => void leaveGmailReply(true));
+byId("gmail-reply-cancel").addEventListener("click", () => void leaveGmailReply());
+byId("gmail-reply-send").addEventListener("click", confirmGmailReply);
+gmailReplyDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  void leaveGmailReply();
+});
+gmailReplyDialog.addEventListener("close", () => {
+  if (gmailReplyDialog.open) return;
+  state.gmailReply = null;
+  byId("gmail-reply-body").value = "";
+  for (const key of ["from", "to", "subject", "text"]) byId(`gmail-reply-${key}`).textContent = "";
+  byId("open-gmail-reply")?.focus();
+});
+
 function openConfirmation(index) {
   if (!state.review || state.saving) return;
   state.confirmation = { review: state.review.review, index, item: state.review.suggestions[index] };
@@ -1906,6 +2059,7 @@ function renderLanguage() {
   renderNotices();
   renderTasks();
   renderGmail();
+  renderGmailReply();
   renderCalendar();
   renderConfirmation();
   renderImage();

@@ -70,8 +70,9 @@ def _quiet_oauth() -> Iterator[None]:
         _FLOW_LOCK.release()
 
 
-def authorize_google(client_config: Path, scope: str, *, scope_error: str) -> str:
+def authorize_google(client_config: Path, scope: str | tuple[str, ...], *, scope_error: str) -> str:
     config = _load_client_config(client_config)
+    scopes = [scope] if isinstance(scope, str) else list(scope)
     try:
         from google_auth_oauthlib.flow import InstalledAppFlow, WSGITimeoutError
         from oauthlib.oauth2 import OAuth2Error
@@ -85,7 +86,7 @@ def authorize_google(client_config: Path, scope: str, *, scope_error: str) -> st
 
     try:
         with _quiet_oauth():
-            flow = DesktopFlow.from_client_config(config, scopes=[scope], autogenerate_code_verifier=True)
+            flow = DesktopFlow.from_client_config(config, scopes=scopes, autogenerate_code_verifier=True)
             with closing(flow.oauth2session):
                 flow.oauth2session.max_redirects = 0
                 credentials = flow.run_local_server(
@@ -110,7 +111,7 @@ def authorize_google(client_config: Path, scope: str, *, scope_error: str) -> st
 
     # OAuth can omit the returned scope when it matches the originally requested scope.
     granted = credentials.granted_scopes
-    if granted is not None and set(granted) != {scope}:
+    if granted is not None and set(granted) != set(scopes):
         raise GoogleOAuthError(scope_error)
     token = credentials.token
     if not isinstance(token, str) or not token or not token.isascii() or not token.isprintable() or " " in token:

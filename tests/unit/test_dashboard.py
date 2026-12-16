@@ -16,6 +16,7 @@ from src.assistant.calendar import CalendarError, CalendarEvent
 from src.assistant.chat import CONTEXT_TOKENS, Completion, GenerationCancelled, InferenceError, InferenceUnavailable
 from src.assistant.dashboard import _MAX_CHAT_BYTES, Dashboard, _DashboardRequest
 from src.assistant.gmail import GMAIL_READ_SCOPE, InboxEntry
+from src.assistant.gmail_send import GmailSendError
 from src.assistant.image_ocr import MAX_IMAGE_BYTES, ImageOcrError
 from src.assistant.llama import ConsoleInferenceTimeout
 from src.assistant.mcp_documents import DocumentSearchError
@@ -133,6 +134,79 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(self.post(path, payload), (409, {"error": "documentsNoIndex"}))
             self.assertEqual(self.post(path, payload), (504, {"error": "documentsTimeout"}))
             self.assertEqual(self.post(path, payload), (200, {"matches": []}))
+
+    def setup_reply(self):
+        self.credentials.write_text("{}", encoding="utf-8")
+        read_oauth = self.enterContext(patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic-read"))
+        inbox = self.enterContext(patch("src.assistant.dashboard.GmailInbox")).return_value
+        inbox.list_recent.return_value = [InboxEntry("selected-id", "sender@example.invalid", "Agenda", None)]
+        message = EmailMessage()
+        message["Subject"] = "Agenda"
+        message.set_content("Propongo una reunión el martes.")
+        inbox.read_message.return_value = message.as_bytes()
+        inbox.account_email.return_value = "me@example.invalid"
+        inbox.reply_metadata.return_value = ("thread-id", {
+            "from": ["sender@example.invalid"], "reply-to": ["recipient@example.invalid"], "subject": ["Agenda"],
+            "message-id": ["<parent@example.invalid>"],
+        })
+        sender = self.enterContext(patch("src.assistant.dashboard.authorize_sender")).return_value
+        sender.email = "me@example.invalid"
+        sender.send.return_value = "sent-id"
+        self.assertEqual(self.post("/api/gmail/connect", {})[0], 200)
+        read_oauth.assert_called_once_with(self.credentials, scope=GMAIL_READ_SCOPE)
+        status, result = self.post("/api/gmail/review", {"id": "selected-id"})
+        self.assertEqual(status, 200)
+        return result["review"], sender
+
+    def test_gmail_reply_review_cancel_edit_and_confirm_exactly_once(self):
+        review, sender = self.setup_reply()
+        preview = "/api/gmail/reply/preview"
+        confirm = "/api/gmail/reply/confirm"
+        body = {"review": review, "body": "Propuesta inicial"}
+        self.assertEqual(self.request(preview, method="POST", data=body, authenticated=False)[:2], (401, {"error": "session"}))
+        self.assertEqual(self.request(preview, method="POST", data=body, headers={"Origin": "https://example.invalid"})[:2],
+                         (403, {"error": "origin"}))
+        self.assertEqual(self.post(preview, {**body, "recipient": "other@example.invalid"})[0], 409)
+        status, first = self.post(preview, body)
+        self.assertEqual(status, 200)
+        self.assertEqual(first["sender"], "me@example.invalid")
+        self.assertEqual(first["recipient"], "recipient@example.invalid")
+        self.assertEqual(self.post("/api/gmail/reply/cancel", {"confirmation": first["confirmation"]})[0], 200)
+        self.assertEqual(self.post(confirm, {"confirmation": first["confirmation"], "confirmed": True})[0], 409)
+        status, final = self.post(preview, {**body, "body": "Versión confirmada"})
+        self.assertEqual(status, 200)
+        approved = {"confirmation": final["confirmation"], "confirmed": True}
+        self.assertEqual(self.post(confirm, {**approved, "confirmed": False})[0], 400)
+        self.assertEqual(self.post(confirm, {**approved, "body": "different"})[0], 400)
+        sender.send.assert_not_called()
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _: self.post(confirm, approved)[0], range(2)))
+        self.assertCountEqual(results, [200, 409])
+        sender.send.assert_called_once()
+        self.assertEqual(sender.send.call_args.args[0].body, "Versión confirmada\n")
+        self.assertEqual(self.post(preview, {**body, "body": "Versión confirmada"}), (409, {"error": "gmailSendAlready"}))
+
+    def test_gmail_reply_expires_and_disconnect_revokes_pending_confirmation(self):
+        review, sender = self.setup_reply()
+        with patch("src.assistant.dashboard.monotonic", side_effect=[10, 311]):
+            _, draft = self.post("/api/gmail/reply/preview", {"review": review, "body": "Hola"})
+            self.assertEqual(self.post("/api/gmail/reply/confirm", {"confirmation": draft["confirmation"], "confirmed": True}),
+                             (409, {"error": "gmailSendExpired"}))
+        _, draft = self.post("/api/gmail/reply/preview", {"review": review, "body": "Hola"})
+        self.post("/api/gmail/disconnect", {})
+        self.assertEqual(self.post("/api/gmail/reply/confirm", {"confirmation": draft["confirmation"], "confirmed": True})[0], 409)
+        sender.send.assert_not_called()
+
+    def test_gmail_reply_unknown_outcome_blocks_repreview_even_after_body_edits(self):
+        review, sender = self.setup_reply()
+        sender.send.side_effect = GmailSendError("gmailSendUnknown")
+        _, draft = self.post("/api/gmail/reply/preview", {"review": review, "body": "Hola"})
+        confirmation = {"confirmation": draft["confirmation"], "confirmed": True}
+        self.assertEqual(self.post("/api/gmail/reply/confirm", confirmation), (409, {"error": "gmailSendUnknown"}))
+        self.assertEqual(self.post("/api/gmail/reply/confirm", confirmation), (409, {"error": "gmailSendExpired"}))
+        self.assertEqual(self.post("/api/gmail/reply/preview", {"review": review, "body": "Texto distinto"}),
+                         (409, {"error": "gmailSendUnknown"}))
+        sender.send.assert_called_once()
 
     def test_reminder_preview_requires_local_authorization_and_never_writes(self):
         base = "/api/chat/reminders/"

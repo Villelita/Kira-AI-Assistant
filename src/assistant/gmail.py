@@ -96,6 +96,22 @@ def _metadata_reply_target(values: dict[str, list[str]]) -> ReplyTarget | None:
 
 
 def _metadata_entry(message: dict[str, Any], message_id: str, *, for_reply: bool = False) -> InboxEntry:
+    values = _message_headers(message, message_id)
+    timestamp = message.get("internalDate")
+    received_at = None
+    if timestamp is not None:
+        if not isinstance(timestamp, str) or not timestamp.isascii() or not timestamp.removeprefix("-").isdecimal():
+            raise GmailError("Gmail returned an invalid received timestamp.")
+        try:
+            received_at = _EPOCH + timedelta(milliseconds=int(timestamp))
+        except (ValueError, OverflowError) as error:
+            raise GmailError("Gmail returned an invalid received timestamp.") from error
+    return InboxEntry(message_id, _display_header(values.get("from", [""])[0]),
+                      _display_header(values.get("subject", [""])[0]), received_at,
+                      _metadata_reply_target(values) if for_reply else None)
+
+
+def _message_headers(message: dict[str, Any], message_id: str) -> dict[str, list[str]]:
     if message.get("id") != message_id:
         raise GmailError("Gmail returned metadata for an unexpected message.")
     payload = message.get("payload", {})
@@ -109,18 +125,7 @@ def _metadata_entry(message: dict[str, Any], message_id: str, *, for_reply: bool
         if not isinstance(name, str) or not isinstance(value, str):
             raise GmailError("Gmail returned malformed message headers.")
         values.setdefault(name.casefold(), []).append(value)
-    timestamp = message.get("internalDate")
-    received_at = None
-    if timestamp is not None:
-        if not isinstance(timestamp, str) or not timestamp.isascii() or not timestamp.removeprefix("-").isdecimal():
-            raise GmailError("Gmail returned an invalid received timestamp.")
-        try:
-            received_at = _EPOCH + timedelta(milliseconds=int(timestamp))
-        except (ValueError, OverflowError) as error:
-            raise GmailError("Gmail returned an invalid received timestamp.") from error
-    return InboxEntry(message_id, _display_header(values.get("from", [""])[0]),
-                      _display_header(values.get("subject", [""])[0]), received_at,
-                      _metadata_reply_target(values) if for_reply else None)
+    return values
 
 
 def require_message_id(value: object) -> str:
@@ -139,7 +144,7 @@ class GmailInbox:
         self._token = token
 
     def _get(self, path: str, params: dict[str, str | list[str]], *, message_body: bool = False) -> dict[str, Any]:
-        target = f"{path}?{urlencode(params, doseq=True)}"
+        target = f"{path}?{urlencode(params, doseq=True)}" if params else path
         kind = "message" if message_body else "metadata"
         limit = _MAX_MESSAGE_RESPONSE_BYTES if message_body else _MAX_RESPONSE_BYTES
         try:
@@ -188,6 +193,22 @@ class GmailInbox:
             seen_tokens.add(page_token)
             params["pageToken"] = page_token
         return tuple(ids)
+
+    def account_email(self) -> str:
+        profile = self._get("/gmail/v1/users/me/profile", {"fields": "emailAddress"})
+        address = profile.get("emailAddress")
+        if not isinstance(address, str) or not address:
+            raise GmailError("Gmail did not return the account address.")
+        return address
+
+    def reply_metadata(self, message_id: str) -> tuple[str, dict[str, list[str]]]:
+        path = _message_path(require_message_id(message_id))
+        payload = self._get(path, {
+            "format": "metadata", "metadataHeaders": ["From", "Reply-To", "Subject", "Message-ID", "References",
+                                                       "Auto-Submitted", *_LIST_HEADERS],
+            "fields": "id,threadId,payload(headers(name,value))",
+        })
+        return require_message_id(payload.get("threadId")), _message_headers(payload, message_id)
 
     def list_recent(self, limit: int, *, for_reply: bool = False) -> list[InboxEntry]:
         if not 1 <= limit <= MAX_INBOX_RESULTS:
