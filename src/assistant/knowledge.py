@@ -113,8 +113,10 @@ def _query(question: str) -> str:
 
 
 class KnowledgeIndex:
-    def __init__(self, connection: sqlite3.Connection) -> None:
+    def __init__(self, connection: sqlite3.Connection, *, read_only: bool = False) -> None:
         self.connection = connection
+        if read_only:
+            return
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA secure_delete = ON")
         connection.executescript("""
@@ -140,11 +142,14 @@ class KnowledgeIndex:
 
     @classmethod
     @contextmanager
-    def open(cls, path: Path) -> Iterator["KnowledgeIndex"]:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(path)
+    def open(cls, path: Path, *, read_only: bool = False) -> Iterator["KnowledgeIndex"]:
+        if read_only:
+            connection = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=1.0)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(path)
         try:
-            yield cls(connection)
+            yield cls(connection, read_only=read_only)
         finally:
             connection.close()
 

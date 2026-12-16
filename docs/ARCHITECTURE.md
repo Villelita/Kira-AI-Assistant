@@ -291,6 +291,10 @@ The preview calculates the end instant by adding duration to the start timestamp
 
 A directly typed or pasted link, optionally prefixed with a short Spanish or English request, routes to the dashboard's session-protected `POST /api/chat/web` endpoint. The reader validates one approved HTTPS destination before network access, connects to a validated public address with TLS for the approved hostname, and reads a bounded HTML response. An independent extractor prioritizes paragraphs in the main article, keeps up to three distinct excerpts, and returns them with the title and source URL. The browser renders the result alongside Chat, outside the conversation passed to the language model. [Web reading evaluation](WEB_READING_EVALUATION.md)
 
+## Local MCP document search from Chat
+
+A directly submitted search request routes to the session-protected `POST /api/chat/documents` endpoint. The dashboard validates the query, starts the bundled MCP server as a short-lived Python process, and uses stdio to initialize it, verify the published tool, and call the approved search. The server opens the configured SQLite index in read-only mode and shares `KnowledgeIndex.search` with the CLI. The dashboard validates the returned structure and renders file paths, line numbers, and excerpts as a separate Chat result. [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio) · [MCP document search evaluation](MCP_DOCUMENT_SEARCH_EVALUATION.md)
+
 ## Local browser dashboard
 
 `scripts/open-dashboard.cmd` starts `src.assistant.dashboard`. The Python standard-library server serves local HTML, CSS, and JavaScript on `127.0.0.1:8765` by default. The client adapts to narrow windows, translates interface labels and messages between Spanish and English, formats dates with the active locale, and stores the language preference for the dashboard origin in browser storage. The header and the local SQLite database drive status and item counts.

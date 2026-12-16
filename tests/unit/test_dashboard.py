@@ -18,6 +18,7 @@ from src.assistant.dashboard import _MAX_CHAT_BYTES, Dashboard, _DashboardReques
 from src.assistant.gmail import GMAIL_READ_SCOPE, InboxEntry
 from src.assistant.image_ocr import MAX_IMAGE_BYTES, ImageOcrError
 from src.assistant.llama import ConsoleInferenceTimeout
+from src.assistant.mcp_documents import DocumentSearchError
 from src.assistant.reminders import ReminderStore, utc_timestamp
 from src.assistant.speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
 from src.assistant.speech import LocalSpeech, SpeechError, _pcm_wav
@@ -105,6 +106,33 @@ class DashboardTests(unittest.TestCase):
                 read.assert_not_called()
             self.assertEqual(self.post(path, {"url": url}), (504, {"error": "webTimeout"}))
             self.assertEqual(self.post(path, {"url": url})[0], 200)
+
+    def test_document_search_requires_local_session_and_only_accepts_query(self):
+        path = "/api/chat/documents"
+        payload = {"query": "sala del taller"}
+        with patch("src.assistant.dashboard.search_documents", return_value={"matches": []}) as search:
+            self.assertEqual(self.request(path, method="POST", data=payload, authenticated=False)[:2],
+                             (401, {"error": "session"}))
+            self.assertEqual(self.request(path, method="POST", data=payload, headers={"Origin": "https://example.invalid"})[:2],
+                             (403, {"error": "origin"}))
+            self.assertEqual(self.post(path, {"query": "sala", "path": "private.md"}), (400, {"error": "documentsInvalid"}))
+            self.assertEqual(self.post(path, {"query": " "}), (400, {"error": "documentsInvalid"}))
+            search.assert_not_called()
+            self.assertEqual(self.post(path, payload), (200, {"matches": []}))
+            search.assert_called_once_with(self.server.panel.knowledge_db, "sala del taller")
+
+    def test_document_search_denies_overlap_and_recovers_from_unavailable_index(self):
+        path = "/api/chat/documents"
+        payload = {"query": "taller"}
+        with patch("src.assistant.dashboard.search_documents", side_effect=[
+            DocumentSearchError("documentsNoIndex"), DocumentSearchError("documentsTimeout"), {"matches": []},
+        ]) as search:
+            with self.server.panel._document_lock:
+                self.assertEqual(self.post(path, payload), (409, {"error": "documentsBusy"}))
+                search.assert_not_called()
+            self.assertEqual(self.post(path, payload), (409, {"error": "documentsNoIndex"}))
+            self.assertEqual(self.post(path, payload), (504, {"error": "documentsTimeout"}))
+            self.assertEqual(self.post(path, payload), (200, {"matches": []}))
 
     def test_reminder_preview_requires_local_authorization_and_never_writes(self):
         base = "/api/chat/reminders/"
