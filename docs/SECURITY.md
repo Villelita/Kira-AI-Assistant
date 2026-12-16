@@ -89,6 +89,8 @@ The Calendar panel uses the authenticated loopback boundary and an explicit conn
 
 Direct appointment requests prepare a preview in page memory. The editor and preview make zero API requests. Titles render as plain text, and the draft is cleared when the dialog closes. Imported text and model replies cannot activate the appointment route. [Appointment draft evaluation](APPOINTMENT_DRAFT_EVALUATION.md)
 
+An explicit download writes one local `.ics` file from the reviewed draft. The export escapes title text, including line breaks, and the event contains no attendees or alarms. It does not use the calendar connector or deliver calendar invitations. The downloaded file contains the title and event times. [Appointment draft and export evaluation](APPOINTMENT_DRAFT_EVALUATION.md)
+
 ## Supervised Gmail sending boundary
 
 The inbox grant stays read-only. A separate `gmail.send` grant and basic identity scopes are used to verify the sending account against the inbox profile. The server derives the recipient and thread from a selected Gmail message and rejects list mail, automatic senders, ambiguous recipients, and invalid reply headers. The verified account, recipient, subject, and body render as plain text. Only an authenticated, unexpired confirmation can submit the server-held reply. Canceling or editing invalidates that confirmation.

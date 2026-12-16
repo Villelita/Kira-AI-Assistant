@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -213,7 +213,7 @@ async function until(check, description, timeout = 8000) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-test("local dashboard voice, Chat, tools, calendar, reminders, images, Tasks and supervised Gmail replies", { timeout: 235000 }, async (context) => {
+test("local dashboard voice, Chat, tools, calendar exports, reminders, images, Tasks and supervised Gmail replies", { timeout: 235000 }, async (context) => {
   const browser = process.env.DASHBOARD_BROWSER || [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -1173,6 +1173,7 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   await click("chat-send");
   assert.equal(await evaluate("document.getElementById('appointment-dialog').open"), true);
   assert.match(await content("appointment-status"), /a\. m\. o p\. m\./);
+  assert.equal(await evaluate("document.getElementById('appointment-download').hidden"), true);
   assert.equal(await evaluate("document.activeElement.id"), "appointment-time");
   const tomorrow = await evaluate("calendarWindow('today').stop");
   assert.deepEqual(await evaluate(`['title','date','time','duration'].map(key =>
@@ -1190,6 +1191,38 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
     localReminderValue(new Date(document.getElementById('appointment-' + key).dateTime)))`);
   const afterTomorrow = await evaluate("calendarWindow('today', new Date(calendarWindow('today').end_utc)).stop");
   assert.deepEqual(await appointmentTimes(), [`${tomorrow}T23:45:00`, `${afterTomorrow}T00:15:00`]);
+  assert.equal(await evaluate("state.calendar.connected"), false);
+  assert.equal(await content("appointment-download"), "Descargar cita");
+  async function downloadedAppointment(folder) {
+    const target = join(directory, folder);
+    await mkdir(target);
+    await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: target });
+    const started = performance.now();
+    await click("appointment-download");
+    const exported = await until(async () => {
+      const file = await readFile(join(target, "kira-appointment.ics"), "utf8").catch((error) => {
+        if (error.code === "ENOENT") return "";
+        throw error;
+      });
+      return file.endsWith("END:VCALENDAR\r\n") ? file : "";
+    }, "downloaded iCalendar file");
+    return { exported, elapsed: performance.now() - started };
+  }
+  async function assertExportMatchesPreview(exported, title) {
+    const [start, end] = await evaluate("['start', 'end'].map(key => document.getElementById('appointment-' + key).dateTime)");
+    const timestamp = (iso) => iso.slice(0, 19).replace(/[-:]/g, "") + "Z";
+    assert.ok(exported.startsWith("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"));
+    assert.equal(exported.match(/BEGIN:VEVENT\r\n/g).length, 1);
+    assert.ok(exported.includes(`DTSTART:${timestamp(start)}\r\nDTEND:${timestamp(end)}\r\n`));
+    assert.ok(exported.includes(`SUMMARY:${title}\r\n`));
+    assert.match(exported, /\r\nUID:[0-9a-f-]{36}@kira\.local\r\nDTSTAMP:\d{8}T\d{6}Z\r\n/);
+  }
+  const initialExport = await downloadedAppointment("appointment-original");
+  await assertExportMatchesPreview(initialExport.exported, "<b>revisión</b>");
+  const repeatedExport = await downloadedAppointment("appointment-repeat");
+  assert.equal(repeatedExport.exported, initialExport.exported);
+  assert.equal(appointmentRequests(), actionCount);
+  context.diagnostic(`Download appointment to complete local .ics file: ${initialExport.elapsed.toFixed(0)} ms.`);
   for (const width of [390, 320]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
     assert.ok(await evaluate("document.getElementById('appointment-dialog').getBoundingClientRect().right <= innerWidth"));
@@ -1197,6 +1230,7 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   await send("Emulation.clearDeviceMetricsOverride");
   await click("appointment-edit");
   assert.equal(await evaluate("document.getElementById('appointment-reviewed').hidden"), true);
+  assert.equal(await evaluate("document.getElementById('appointment-download').hidden"), true);
   await evaluate(`document.getElementById('appointment-title').value = 'Revisión editada';
     document.getElementById('appointment-duration').value = '';`);
   await click("appointment-review");
@@ -1206,6 +1240,9 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   await click("appointment-review");
   assert.equal(await content("appointment-preview-title"), "Revisión editada");
   assert.deepEqual(await appointmentTimes(), [`${tomorrow}T23:45:00`, `${afterTomorrow}T00:30:00`]);
+  const revisedExport = await downloadedAppointment("appointment-revised");
+  await assertExportMatchesPreview(revisedExport.exported, "Revisión editada");
+  assert.notEqual(revisedExport.exported.match(/\r\nUID:[^\r]+/)[0], initialExport.exported.match(/\r\nUID:[^\r]+/)[0]);
   await click("appointment-discard");
   await until(() => evaluate("!state.appointment"), "discarded appointment");
   assert.equal(await content("appointment-preview-title"), "");
@@ -1218,6 +1255,7 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   await click("chat-send");
   assert.equal(await content("appointment-heading"), "Appointment draft");
   assert.equal(await content("appointment-length"), "60 minutes");
+  assert.equal(await content("appointment-download"), "Download appointment");
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", windowsVirtualKeyCode: 27 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", windowsVirtualKeyCode: 27 });
   await until(() => evaluate("!state.appointment"), "closed appointment with Escape");

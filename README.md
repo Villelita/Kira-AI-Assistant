@@ -47,7 +47,7 @@ Choose **Today** or **This week**, or type `¿Qué tengo hoy?` or `¿Qué citas 
 
 ### Draft an appointment from Chat
 
-Type a direct Spanish request such as `Agenda una revisión el viernes a las 11:00 por 30 minutos`. Kira shows an editable local preview with the title, start, end, duration, and time zone. Enter a time with minutes or specify a.m. or p.m. when Kira asks for clarification. Choose **Edit** to revise the fields or **Discard draft** to close the preview. Calendar consent is needed for the separate live agenda workflow. [Appointment draft evaluation](docs/APPOINTMENT_DRAFT_EVALUATION.md)
+Type a direct Spanish request such as `Agenda una revisión el viernes a las 11:00 por 30 minutos`. Kira shows an editable local preview with the title, start, end, duration, and time zone. Enter a time with minutes or specify a.m. or p.m. when Kira asks for clarification. Choose **Edit** to revise the fields, or **Download appointment** (**Descargar cita**) to save `kira-appointment.ics` for manual import into a compatible calendar. The download works with Google Calendar disconnected. [Appointment draft and export evaluation](docs/APPOINTMENT_DRAFT_EVALUATION.md)
 
 ### Summarize a public link from Chat
 
