@@ -16,7 +16,7 @@ Production and research share this roadmap. Each milestone is independently test
 The owner directed the project to finish Phase 4, return to the remaining Phase 3 work, and then begin Phase 5. This is the order for the remaining work. Existing milestones retain their individual acceptance evidence. [Decision log](DECISIONS.md)
 
 1. **Phase 4.** The supervised Chat reminder and live microphone transcription have passed their [reminder](CHAT_REMINDER_EVALUATION.md) and [live transcription](VOICE_EVALUATION.md#live-transcription) checks. The CPU scene-understanding evaluations are complete for [fixed choices](QWEN_VISION_EVALUATION.md) and [open questions](QWEN_OPEN_VISION_EVALUATION.md). [Dashboard image questions](DASHBOARD_IMAGE_QUESTIONS_EVALUATION.md) are available as an experimental local workflow. The [real Windows window check](IMAGE_OCR_EVALUATION.md#real-windows-notepad-window) matched the synthetic Notepad reference at 120% zoom and recorded numeric recognition errors at other zoom levels.
-2. **Phase 3.** The [primary Google Calendar reader](GOOGLE_CALENDAR_EVALUATION.md) and [local appointment draft](APPOINTMENT_DRAFT_EVALUATION.md) are evaluated with synthetic data. [Approved public web reading from Chat](WEB_READING_EVALUATION.md) is verified with synthetic cases and two live documentation pages. Confirm the owner's live Calendar read before seeking approval for writes. Appointment writes, permission-scoped MCP tools, and explicitly authorized Gmail sending remain pending. The local reminder, task, commitment extraction, and Gmail read and draft milestones have their own evidence.
+2. **Phase 3.** The [primary Google Calendar reader](GOOGLE_CALENDAR_EVALUATION.md) and [local appointment draft](APPOINTMENT_DRAFT_EVALUATION.md) are evaluated with synthetic data. [Approved public web reading from Chat](WEB_READING_EVALUATION.md) is verified with synthetic cases and two live documentation pages. The first [permission-scoped local MCP tool](MCP_DOCUMENT_SEARCH_EVALUATION.md) searches existing document snapshots from Chat. Confirm the owner's live Calendar read before seeking approval for writes. Appointment writes and explicitly authorized Gmail sending remain pending. The local reminder, task, commitment extraction, and Gmail read and draft milestones have their own evidence.
 3. **Phase 5.** Begin telephony and consent workflows, predictive analytics and Power BI monitoring, and the 24/7 deployment assessment after the Phase 3 work is accepted.
 
 ## First research milestone
@@ -173,6 +173,10 @@ Repeated and concurrent confirmations produced a single task. The storage tests 
 ## Phase 3 approved public web reading milestone
 
 **Implemented with owner approval.** Chat fetches one explicitly submitted HTTPS documentation page from Python Docs or MDN and presents short excerpts with the original URL. The [evaluation](WEB_READING_EVALUATION.md) covers connection limits, destination restrictions, untrusted text isolation, and two live sources.
+
+## Phase 3 local MCP document search milestone
+
+**Implemented with owner approval.** A direct Spanish or English Chat request invokes one bundled, read-only MCP search tool. It returns up to three excerpts from existing local snapshots with source paths and line numbers. The [evaluation](MCP_DOCUMENT_SEARCH_EVALUATION.md) covers the real local process, capability checks, timeouts, and handling of untrusted excerpts.
 
 ## Local control panel milestone
 

@@ -53,6 +53,10 @@ Type a direct Spanish request such as `Agenda una revisión el viernes a las 11:
 
 Paste a direct HTTPS URL from `docs.python.org` or `developer.mozilla.org` into **Chat** and select **Send**. You can also type `Resume este enlace` or `Summarize this link` before the URL. Kira displays up to three short excerpts in the source language and a link to open the original page. Use a direct HTML page URL without query parameters. [Example Python documentation page](https://docs.python.org/3.12/library/zoneinfo.html) · [Web reading evaluation](docs/WEB_READING_EVALUATION.md)
 
+### Search your indexed documents from Chat
+
+Type `Busca en mis documentos sala del taller de datos` or `Search my documents for workshop room` and select **Send**. Kira shows up to three matches, with the original file path and line numbers, from the snapshots already in its local index. Use the existing `index add` command to add or refresh documents. The dashboard and CLI use `.local/knowledge.sqlite3` by default. Pass the same `--knowledge-db` path to both entry points when using a different index. [Index setup](#index-and-ask-about-local-documents) · [MCP document search evaluation](docs/MCP_DOCUMENT_SEARCH_EVALUATION.md)
+
 ### Listen to a chat reply
 
 From the project root, use the existing `.venv` and install the optional speech engine and verified model.

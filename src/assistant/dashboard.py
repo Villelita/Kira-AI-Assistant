@@ -34,6 +34,7 @@ from .live_voice import LiveVoice, voice_run_id
 from .llama import LOCAL_ROOT, LOOPBACK, LocalLlamaCompletion
 from .mail import MailError, inspect_mime
 from .mail_summary import summarize_mail
+from .mcp_documents import DocumentSearchError, search_documents, validate_query
 from .reminder_actions import ReminderActionError, ReminderActions
 from .reminders import ReminderError, absolute_deadline
 from .speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
@@ -55,6 +56,7 @@ _ASSETS = {
     "/voice-capture.js": ("voice-capture.js", "text/javascript; charset=utf-8"),
 }
 _MAX_REQUEST_BYTES = 8192
+_DEFAULT_KNOWLEDGE_DB = LOCAL_ROOT / "knowledge.sqlite3"
 _MAX_CHAT_BYTES = 96 * 1024
 _CHAT_TURNS = 3
 _CHAT_PROMPT_CHARS = 1500
@@ -134,9 +136,10 @@ def _run_chat(prompt: str, turns: list[Turn], emit: Callable[[str], None], cance
 
 
 class Dashboard:
-    def __init__(self, database: Path, client_config: Path) -> None:
+    def __init__(self, database: Path, client_config: Path, *, knowledge_db: Path = _DEFAULT_KNOWLEDGE_DB) -> None:
         self.database = database
         self.client_config = client_config
+        self.knowledge_db = knowledge_db
         self.voice = LocalWhisper()
         self.speech = LocalSpeech()
         self.image_ocr = LocalImageOcr()
@@ -151,6 +154,7 @@ class Dashboard:
         self._gmail_lock = Lock()
         self._calendar_lock = Lock()
         self._web_lock = Lock()
+        self._document_lock = Lock()
         self._calendar: GoogleCalendar | None = None
         self._inbox: GmailInbox | None = None
         self._messages: list[dict] = []
@@ -179,6 +183,22 @@ class Dashboard:
             raise PanelError(status, code) from None
         finally:
             self._web_lock.release()
+
+    def search_documents(self, payload: dict) -> dict:
+        try:
+            query = validate_query(payload)
+        except DocumentSearchError as error:
+            raise PanelError(HTTPStatus.BAD_REQUEST, str(error)) from None
+        if not self._document_lock.acquire(blocking=False):
+            raise PanelError(HTTPStatus.CONFLICT, "documentsBusy")
+        try:
+            return search_documents(self.knowledge_db, query)
+        except DocumentSearchError as error:
+            code = str(error)
+            status = {"documentsNoIndex": HTTPStatus.CONFLICT, "documentsTimeout": HTTPStatus.GATEWAY_TIMEOUT}
+            raise PanelError(status.get(code, HTTPStatus.BAD_GATEWAY), code) from None
+        finally:
+            self._document_lock.release()
 
     def engine_status(self) -> dict:
         return diagnose(self.voice, self.speech, self.image_ocr, run=False)
@@ -683,6 +703,7 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 "/api/voice/live/start": panel.live_voice.start, "/api/voice/live/cancel": panel.live_voice.cancel,
                 "/api/diagnostics": panel.test_engines,
                 "/api/chat/web": panel.read_web_link,
+                "/api/chat/documents": panel.search_documents,
                 "/api/tasks/add": panel.add_task, "/api/tasks/complete": panel.complete_task,
                 "/api/calendar/connect": panel.connect_calendar, "/api/calendar/disconnect": panel.disconnect_calendar,
                 "/api/calendar/events": panel.calendar_events,
@@ -740,13 +761,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Open the local assistant dashboard.")
     parser.add_argument("--reminder-db", type=Path, default=LOCAL_ROOT / "reminders.sqlite3")
     parser.add_argument("--client-config", type=Path, default=LOCAL_ROOT / "gmail-client.json")
+    parser.add_argument("--knowledge-db", type=Path, default=_DEFAULT_KNOWLEDGE_DB)
     parser.add_argument("--port", type=int, default=8765, metavar="PORT")
     parser.add_argument("--no-browser", action="store_true", help="print the local link without opening a browser")
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("--port must be from 0 to 65535")
     try:
-        with DashboardServer(Dashboard(args.reminder_db, args.client_config), args.port) as server:
+        panel = Dashboard(args.reminder_db, args.client_config, knowledge_db=args.knowledge_db)
+        with DashboardServer(panel, args.port) as server:
             print("Panel local del asistente / Local assistant dashboard", flush=True)
             print(server.start_url, flush=True)
             if not args.no_browser:

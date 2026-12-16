@@ -178,16 +178,20 @@
             <strong id="chat-preview-label">Asistente</strong>
             <p id="chat-preview-text"></p>
           </div>
-          <section id="chat-web-result" class="chat-message assistant chat-web-result" aria-labelledby="chat-web-title" hidden>
+          <section id="chat-web-result" class="chat-message assistant chat-tool-result" aria-labelledby="chat-web-title" hidden>
             <strong data-text="webExtract">Resumen con fragmentos de la página</strong>
             <h3 id="chat-web-title"></h3>
             <ul id="chat-web-summary"></ul>
             <a id="chat-web-source" target="_blank" rel="noopener noreferrer" data-text="webOpenSource">Abrir fuente</a>
           </section>
+          <section id="chat-document-result" class="chat-message assistant chat-tool-result" aria-labelledby="chat-document-title" hidden>
+            <h3 id="chat-document-title" data-text="documentsHeading">Coincidencias en tus documentos</h3>
+            <ul id="chat-document-matches"></ul>
+          </section>
           <form id="chat-form">
             <label for="chat-draft" data-text="chatDraft">Tu mensaje</label>
             <textarea id="chat-draft" name="prompt" rows="4" maxlength="1500" autocomplete="off" required aria-describedby="chat-web-help" data-placeholder="chatPlaceholder" placeholder="Escribe tu mensaje o revisa la transcripción."></textarea>
-            <p id="chat-web-help" class="muted" data-text="webHelp">Para resumir una página de Python Docs o MDN, pega su enlace HTTPS y pulsa Enviar.</p>
+            <p id="chat-web-help" class="muted" data-text="webHelp">Pega un enlace HTTPS de Python Docs o MDN, o escribe «Busca en mis documentos» seguido de una consulta.</p>
             <div class="actions">
               <button id="chat-send" class="button primary" type="submit" data-text="chatSend" disabled>Enviar</button>
               <button id="chat-send-listen" class="button" type="submit" data-text="chatSendListen" disabled>Enviar y escuchar</button>

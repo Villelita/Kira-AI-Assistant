@@ -181,10 +181,10 @@ form button { justify-self: start; margin-top: 4px; }
 .chat-message strong { display: block; color: var(--primary); font-size: .84rem; margin-bottom: 4px; }
 .chat-message p { white-space: pre-wrap; }
 .chat-preview { margin-top: 8px; }
-.chat-web-result { display: grid; gap: 6px; margin-block: 8px; }
-.chat-web-result ul { margin: 0; padding-inline-start: 1.25em; }
-.chat-web-result li + li { margin-top: 5px; }
-.chat-web-result a { color: var(--primary); justify-self: start; }
+.chat-tool-result { display: grid; gap: 6px; margin-block: 8px; }
+.chat-tool-result ul { margin: 0; padding-inline-start: 1.25em; }
+.chat-tool-result li + li { margin-top: 8px; }
+.chat-tool-result a { color: var(--primary); justify-self: start; }
 #chat-web-help { margin-top: 5px; font-size: .85rem; }
 .chat-message .speech-listen { margin-top: 8px; }
 .speech-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

@@ -39,7 +39,7 @@ const strings = {
     chatPartial: "Respuesta parcial",
     chatAudioFinishing: "Terminando el audio de la respuesta…",
     chatDraftExists: "Ya tienes un borrador. Envíalo o vacía el campo para cargar el texto.",
-    webHelp: "Para resumir una página de Python Docs o MDN, pega su enlace HTTPS y pulsa Enviar.",
+    webHelp: "Pega un enlace HTTPS de Python Docs o MDN, o escribe «Busca en mis documentos» seguido de una consulta.",
     webExtract: "Resumen con fragmentos de la página", webOpenSource: "Abrir fuente",
     webLoading: "Leyendo la página pública…", webReady: "Resumen listo.",
     webInvalid: "Pega un enlace HTTPS directo sin parámetros de consulta.",
@@ -50,6 +50,13 @@ const strings = {
     webTooLarge: "La página supera el límite de 1 MiB.", webFormat: "Usa un enlace directo a una página HTML.",
     webNoText: "La página no tiene suficientes fragmentos de texto para el resumen.",
     webUnavailable: "No pude leer la página. Revisa el enlace o vuelve a intentarlo.",
+    documentsHeading: "Coincidencias en tus documentos", documentsLoading: "Buscando en tus documentos indexados…",
+    documentsReady: "Coincidencias listas.", documentsEmpty: "No encontré coincidencias. Prueba con otras palabras.",
+    documentsInvalid: "Escribe una consulta de hasta 512 caracteres después de «Busca en mis documentos».",
+    documentsNoIndex: "Aún no hay un índice local. Agrega un documento con el comando index add.",
+    documentsBusy: "Ya hay una búsqueda en curso. Inténtalo cuando termine.",
+    documentsTimeout: "La búsqueda tardó demasiado. Puedes reintentar.",
+    documentsUnavailable: "No pude consultar el índice local. Revisa que esté disponible o vuelve a intentarlo.",
     reminderHeading: "Recordatorio local", reminderLabel: "Qué recordar", reminderWhen: "Fecha y hora local",
     reminderReview: "Revisar", reminderSave: "Confirmar recordatorio", reminderEdit: "Editar",
     reminderClarify: "Revisa el texto y elige una fecha y hora antes de continuar.",
@@ -197,7 +204,7 @@ const strings = {
     chatPartial: "Partial reply",
     chatAudioFinishing: "Finishing the reply audio…",
     chatDraftExists: "You already have a draft. Send it or clear the field to load the text.",
-    webHelp: "To summarize a page from Python Docs or MDN, paste its HTTPS link and select Send.",
+    webHelp: "Paste an HTTPS link from Python Docs or MDN, or type “Search my documents for” followed by a query.",
     webExtract: "Summary with excerpts from the page", webOpenSource: "Open source",
     webLoading: "Reading the public page…", webReady: "Summary ready.",
     webInvalid: "Paste a direct HTTPS link without query parameters.",
@@ -208,6 +215,13 @@ const strings = {
     webTooLarge: "The page exceeds the 1 MiB limit.", webFormat: "Use a direct link to an HTML page.",
     webNoText: "The page has too little text to extract a summary.",
     webUnavailable: "The page could not be read. Check the link or try again.",
+    documentsHeading: "Matches in your documents", documentsLoading: "Searching your indexed documents…",
+    documentsReady: "Matches ready.", documentsEmpty: "No matches found. Try different words.",
+    documentsInvalid: "Enter a query of up to 512 characters after “Search my documents for”.",
+    documentsNoIndex: "There is no local index yet. Add a document with the index add command.",
+    documentsBusy: "A search is already in progress. Try again when it finishes.",
+    documentsTimeout: "The search took too long. You can try again.",
+    documentsUnavailable: "The local index could not be read. Check that it is available or try again.",
     reminderHeading: "Local reminder", reminderLabel: "What to remember", reminderWhen: "Local date and time",
     reminderReview: "Review", reminderSave: "Confirm reminder", reminderEdit: "Edit",
     reminderClarify: "Review the text and choose a date and time to continue.",
@@ -358,7 +372,7 @@ let language = readStorage("localStorage", "assistant-language") === "en" ? "en"
 const state = {
   view: "home", voiceStage: "idle", voiceError: null, transcript: null, capture: null,
   chatTurns: [], chatRun: null, chatStatus: null, chatPreview: "", chatAudio: null,
-  chatImported: false, webBusy: false, reminder: null, appointment: null,
+  chatImported: false, chatToolBusy: false, reminder: null, appointment: null,
   speech: null, speechLanguage: null, speechStatus: null,
   imageBusy: false, imageReady: false, imageStatus: null, imageLanguage: null,
   imageCapture: null, imageSnapshot: null, imageFileUrl: null,
@@ -562,6 +576,11 @@ function chatWebLink(prompt) {
   return /^(?:(?:resume(?: (?:este enlace|esta p[aá]gina))?|summarize(?: (?:this link|this page))?)\s+)?(https?:\/\/\S+)$/iu.exec(prompt)?.[1];
 }
 
+function chatDocumentQuery(prompt) {
+  const command = /^(?:busca(?:r)? en mis documentos(?: indexados)?|search my (?:indexed )?documents for)(?:\s*:\s*|\s+|$)([\s\S]*)$/iu.exec(prompt);
+  return command ? command[1].trim() : null;
+}
+
 function renderChatControls() {
   const draft = byId("chat-draft");
   const tooLong = draft.value.length > draft.maxLength;
@@ -571,15 +590,15 @@ function renderChatControls() {
   const message = key ? translate(key) : "";
   if (status.textContent !== message) status.textContent = message;
   status.classList.toggle("error", Boolean(detail?.error));
-  const busy = Boolean(state.chatRun || state.webBusy);
+  const busy = Boolean(state.chatRun || state.chatToolBusy);
   draft.readOnly = busy;
   const synthesizing = state.speechStatus?.key === "speechLoading";
   byId("chat-send").disabled = busy || voiceActive() || synthesizing || tooLong || !draft.value.trim();
   byId("chat-send-listen").disabled = byId("chat-send").disabled ||
-    (!state.chatImported && Boolean(chatWebLink(draft.value.trim())));
+    (!state.chatImported && (Boolean(chatWebLink(draft.value.trim())) || chatDocumentQuery(draft.value.trim()) !== null));
   byId("chat-stop").hidden = !state.chatRun && !state.chatAudio;
   byId("chat-stop").disabled = Boolean(state.chatRun?.stopRequested);
-  byId("chat-reset").hidden = state.chatTurns.length === 0 && byId("chat-web-result").hidden;
+  byId("chat-reset").hidden = state.chatTurns.length === 0 && byId("chat-web-result").hidden && byId("chat-document-result").hidden;
   byId("chat-reset").disabled = busy;
   byId("image-chat").disabled = busy || state.imageBusy || !byId("image-text").value.trim();
 }
@@ -613,7 +632,7 @@ function renderChat() {
 }
 
 function openChatDraft(text) {
-  if (!text.trim() || state.chatRun || state.webBusy) return;
+  if (!text.trim() || state.chatRun || state.chatToolBusy) return;
   const draft = byId("chat-draft");
   setView("chat");
   if (draft.value.trim()) state.chatStatus = { key: "chatDraftExists" };
@@ -1190,24 +1209,37 @@ function showWebSummary(result = null) {
   else source.removeAttribute("href");
 }
 
-async function readChatLink(url, draft) {
+function showDocumentMatches(matches = []) {
+  byId("chat-document-result").hidden = matches.length === 0;
+  byId("chat-document-matches").replaceChildren(...matches.map(({ source, first_line, last_line, text }) => {
+    const item = element("li");
+    const lines = first_line === last_line ? `L${first_line}` : `L${first_line}–${last_line}`;
+    const citation = element("strong", null, `${source} · ${lines}`);
+    const excerpt = element("p", null, text);
+    excerpt.dir = "auto";
+    item.append(citation, excerpt);
+    return item;
+  }));
+}
+
+async function runChatTool(draft, loading, fallback, action) {
   stopChatAudio();
-  state.webBusy = true;
+  state.chatToolBusy = true;
   state.chatPreview = "";
-  state.chatStatus = { key: "webLoading" };
+  state.chatStatus = { key: loading };
   showWebSummary();
+  showDocumentMatches();
   renderChatPreview();
   renderChatControls();
   try {
-    const result = await request("/api/chat/web", { url });
-    showWebSummary(result);
+    const key = await action();
     draft.value = "";
-    state.chatStatus = { key: "webReady" };
+    state.chatStatus = { key };
   } catch (error) {
-    const key = Object.hasOwn(strings[language], error.message) ? error.message : "webUnavailable";
+    const key = Object.hasOwn(strings[language], error.message) ? error.message : fallback;
     state.chatStatus = { key, error: true };
   } finally {
-    state.webBusy = false;
+    state.chatToolBusy = false;
     renderChatControls();
   }
 }
@@ -1219,7 +1251,19 @@ async function sendChat(event) {
   const prompt = draft.value.trim();
   const url = state.chatImported ? null : chatWebLink(prompt);
   if (url) {
-    await readChatLink(url, draft);
+    await runChatTool(draft, "webLoading", "webUnavailable", async () => {
+      showWebSummary(await request("/api/chat/web", { url }));
+      return "webReady";
+    });
+    return;
+  }
+  const query = state.chatImported ? null : chatDocumentQuery(prompt);
+  if (query !== null) {
+    await runChatTool(draft, "documentsLoading", "documentsUnavailable", async () => {
+      const { matches } = await request("/api/chat/documents", { query });
+      showDocumentMatches(matches);
+      return matches.length ? "documentsReady" : "documentsEmpty";
+    });
     return;
   }
   const period = state.chatImported ? null : calendarPeriod(prompt);
@@ -1971,7 +2015,7 @@ reminderDialog.addEventListener("cancel", (event) => {
 });
 byId("chat-stop").addEventListener("click", stopChat);
 byId("chat-reset").addEventListener("click", () => {
-  if (state.chatRun || state.webBusy) return;
+  if (state.chatRun || state.chatToolBusy) return;
   stopSpeech();
   stopChatAudio();
   state.speechStatus = null;
@@ -1979,6 +2023,7 @@ byId("chat-reset").addEventListener("click", () => {
   state.chatPreview = "";
   state.chatStatus = null;
   showWebSummary();
+  showDocumentMatches();
   renderChat();
   byId("chat-draft").focus();
 });
