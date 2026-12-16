@@ -70,6 +70,7 @@ const strings = {
     appointmentLabel: "Título de la cita", appointmentDateLabel: "Fecha", appointmentTimeLabel: "Hora de inicio",
     appointmentDurationLabel: "Duración en minutos", appointmentStarts: "Inicio", appointmentEnds: "Fin",
     appointmentLength: "Duración", appointmentTimezone: "Zona horaria", appointmentDiscard: "Descartar borrador",
+    appointmentDownload: "Descargar cita", appointmentDownloadFailed: "No se pudo exportar la cita. Revisa el título y las fechas.",
     appointmentMeridiem: "Aclara si la hora es a. m. o p. m. en el campo de inicio.",
     appointmentAlternatives: "Elige una sola fecha, hora y duración para la cita.",
     appointmentTitle: "Escribe un título de hasta 240 caracteres.",
@@ -251,6 +252,7 @@ const strings = {
     appointmentLabel: "Appointment title", appointmentDateLabel: "Date", appointmentTimeLabel: "Start time",
     appointmentDurationLabel: "Duration in minutes", appointmentStarts: "Starts", appointmentEnds: "Ends",
     appointmentLength: "Duration", appointmentTimezone: "Time zone", appointmentDiscard: "Discard draft",
+    appointmentDownload: "Download appointment", appointmentDownloadFailed: "Could not export the appointment. Check its title and dates.",
     appointmentMeridiem: "Choose a.m. or p.m. in the start time field.",
     appointmentAlternatives: "Choose one date, time, and duration for the appointment.",
     appointmentTitle: "Enter a title of up to 240 characters.",
@@ -1190,6 +1192,7 @@ function renderAppointment() {
   byId("appointment-reviewed").hidden = !review;
   byId("appointment-review").hidden = Boolean(review);
   byId("appointment-edit").hidden = !review;
+  byId("appointment-download").hidden = !review;
   byId("appointment-preview-title").textContent = review?.title || "";
   byId("appointment-preview-zone").textContent = review?.zone || "";
   byId("appointment-length").textContent = review
@@ -1212,6 +1215,7 @@ function reviewAppointment() {
     return;
   }
   state.appointment.review = result;
+  state.appointment.calendarIdentity = null;
   renderAppointment();
   byId("appointment-edit").focus();
 }
@@ -1230,6 +1234,25 @@ function openAppointment(draft) {
       : draft.issue === "appointmentDate" ? "date" : "time";
     byId(`appointment-${field}`).focus();
   } else reviewAppointment();
+}
+
+function downloadAppointment() {
+  const appointment = state.appointment;
+  if (!appointmentDialog.open || !appointment?.review) return;
+  try {
+    appointment.calendarIdentity ??= { id: crypto.randomUUID(), stamp: new Date() };
+    const contents = serializeAppointmentCalendar(appointment.review, appointment.calendarIdentity);
+    const file = new Blob([contents], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(file);
+    const link = element("a");
+    link.href = url;
+    link.download = "kira-appointment.ics";
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    link.click();
+    notice("appointment-status", null);
+  } catch {
+    notice("appointment-status", "appointmentDownloadFailed", true);
+  }
 }
 
 function showWebSummary(result = null) {
@@ -2144,9 +2167,12 @@ byId("appointment-form").addEventListener("submit", (event) => {
 byId("appointment-edit").addEventListener("click", () => {
   if (!state.appointment?.review) return;
   state.appointment.review = null;
+  state.appointment.calendarIdentity = null;
+  notice("appointment-status", null);
   renderAppointment();
   byId("appointment-title").focus();
 });
+byId("appointment-download").addEventListener("click", downloadAppointment);
 byId("appointment-discard").addEventListener("click", () => appointmentDialog.close());
 appointmentDialog.addEventListener("close", () => {
   if (appointmentDialog.open) return;

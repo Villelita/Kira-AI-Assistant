@@ -73,3 +73,48 @@ function reviewAppointmentDraft(fields, now = new Date()) {
   const end = new Date(start.getTime() + duration * 60_000);
   return { title, start, end, duration, zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
 }
+
+function calendarDateUTC(date) {
+  const iso = date.toISOString();
+  if (!/^\d{4}-/.test(iso)) throw new RangeError("An iCalendar date requires a four-digit year.");
+  return `${iso.slice(0, 19).replace(/[-:]/g, "")}Z`;
+}
+
+function foldCalendarLine(line) {
+  const encoder = new TextEncoder();
+  const parts = [];
+  let part = "";
+  let bytes = 0;
+  for (const character of line) {
+    const size = encoder.encode(character).length;
+    if (bytes + size > 75) {
+      parts.push(part);
+      part = " ";
+      bytes = 1;
+    }
+    part += character;
+    bytes += size;
+  }
+  return [...parts, part].join("\r\n");
+}
+
+function serializeAppointmentCalendar({ title, start, end }, { id, stamp }) {
+  if (start >= end || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(title)) {
+    throw new RangeError("The reviewed appointment cannot be represented in iCalendar.");
+  }
+  const summary = title.replace(/\\/g, "\\\\").replace(/\r\n|\r|\n/g, "\\n").replace(/[,;]/g, "\\$&");
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Kira AI Assistant//Appointment Export//EN",
+    "BEGIN:VEVENT",
+    `UID:${id}@kira.local`,
+    `DTSTAMP:${calendarDateUTC(stamp)}`,
+    `DTSTART:${calendarDateUTC(start)}`,
+    `DTEND:${calendarDateUTC(end)}`,
+    `SUMMARY:${summary}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  return lines.map(foldCalendarLine).join("\r\n") + "\r\n";
+}
