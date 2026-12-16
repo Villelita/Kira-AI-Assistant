@@ -218,6 +218,11 @@ dialog strong { display: block; margin-top: 13px; overflow-wrap: anywhere; }
 dialog .muted { margin-top: 5px; }
 .dialog-actions { justify-content: flex-end; margin-top: 17px; }
 dialog .notice { margin: 9px 0 0; }
+#gmail-reply-body { display: block; width: 100%; background: var(--inset); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 9px; margin-top: 4px; font: inherit; resize: vertical; }
+#gmail-reply-preview dl { display: grid; gap: 2px; margin: 8px 0 0; }
+#gmail-reply-preview dt { color: var(--muted); font-size: .85rem; margin-top: 5px; }
+#gmail-reply-preview dd { margin: 0; overflow-wrap: anywhere; }
+#gmail-reply-text { white-space: pre-wrap; max-height: 32vh; overflow: auto; }
 .schedule-fields { display: grid; gap: 6px; min-width: 0; }
 #reminder-preview-time { display: block; margin-top: 5px; color: var(--muted); }
 .schedule-status.error { color: var(--warning); }

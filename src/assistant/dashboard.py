@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from secrets import token_urlsafe
 from threading import Event, Lock
+from time import monotonic
 from typing import Any
 from unicodedata import category
 from urllib.parse import unquote
@@ -26,6 +27,7 @@ from .chat import ContextBudgetExceeded, GenerationCancelled, InferenceError, In
 from .commitments import Candidate, MAX_CANDIDATES, extract_mail_commitments
 from .diagnostics import diagnose
 from .gmail import GMAIL_READ_SCOPE, MAX_INBOX_RESULTS, GmailError, GmailInbox, authorize_gmail
+from .gmail_send import GmailReply, GmailSendError, GmailSender, GmailSendReceipts, authorize_sender, reply_body
 from .gmail_tasks import gmail_task_title, save_gmail_task, suggested_deadline
 from .image_ocr import MAX_IMAGE_BYTES, OCR_FORMATS, OCR_LANGUAGES, ImageOcrError, LocalImageOcr
 from .image_vision import MAX_QUESTION_CHARS, ImageVisionError, LocalImageVision
@@ -57,6 +59,8 @@ _ASSETS = {
 }
 _MAX_REQUEST_BYTES = 8192
 _DEFAULT_KNOWLEDGE_DB = LOCAL_ROOT / "knowledge.sqlite3"
+_GMAIL_SEND_REVIEW_SECONDS = 300
+_MAX_GMAIL_REPLY_BYTES = 32 * 1024
 _MAX_CHAT_BYTES = 96 * 1024
 _CHAT_TURNS = 3
 _CHAT_PROMPT_CHARS = 1500
@@ -86,6 +90,14 @@ class _PendingReview:
     message_id: str
     content_digest: bytes
     candidates: tuple[Candidate, ...]
+
+
+@dataclass(frozen=True)
+class _PendingSend:
+    token: str
+    source_review: str
+    expires: float
+    reply: GmailReply
 
 
 def _task_data(task: Task, now: datetime) -> dict:
@@ -159,6 +171,9 @@ class Dashboard:
         self._inbox: GmailInbox | None = None
         self._messages: list[dict] = []
         self._review: _PendingReview | None = None
+        self._gmail_sender: GmailSender | None = None
+        self._pending_send: _PendingSend | None = None
+        self._send_receipts = GmailSendReceipts(database)
 
     def voice_status(self) -> dict:
         return {"ready": self.voice.ready(), "max_seconds": MAX_SECONDS}
@@ -399,6 +414,15 @@ class Dashboard:
         except GmailError:
             self._clear_gmail()
             raise PanelError(HTTPStatus.BAD_GATEWAY, "gmailUnavailable") from None
+        except GmailSendError as error:
+            code = str(error)
+            status = {
+                "gmailSendBody": HTTPStatus.BAD_REQUEST, "gmailSendConfirm": HTTPStatus.BAD_REQUEST,
+                "gmailSendExpired": HTTPStatus.CONFLICT, "gmailSendUnknown": HTTPStatus.CONFLICT,
+                "gmailSendAlready": HTTPStatus.CONFLICT, "gmailSendAccount": HTTPStatus.FORBIDDEN,
+                "gmailSendPermission": HTTPStatus.FORBIDDEN, "gmailSendIneligible": HTTPStatus.UNPROCESSABLE_ENTITY,
+            }.get(code, HTTPStatus.BAD_GATEWAY)
+            raise PanelError(status, code) from None
         finally:
             self._gmail_lock.release()
 
@@ -452,6 +476,8 @@ class Dashboard:
         self._inbox = None
         self._messages = []
         self._review = None
+        self._pending_send = None
+        self._gmail_sender = None
         return self._gmail_status()
 
     def _gmail_status(self) -> dict:
@@ -467,6 +493,7 @@ class Dashboard:
             token = authorize_gmail(self.client_config, scope=GMAIL_READ_SCOPE)
             self._inbox = GmailInbox(token)
         self._review = None
+        self._pending_send = None
         self._messages = [
             {"id": entry.message_id, "sender": entry.sender, "subject": entry.subject,
              "received": entry.received_at.isoformat() if entry.received_at else None}
@@ -482,6 +509,7 @@ class Dashboard:
 
     def _review_message(self, payload: dict) -> dict:
         self._review = None
+        self._pending_send = None
         message_id = payload.get("id")
         if self._inbox is None or not any(entry["id"] == message_id for entry in self._messages):
             raise PanelError(HTTPStatus.NOT_FOUND, "gmailMessageMissing")
@@ -522,6 +550,67 @@ class Dashboard:
 
     def save_suggestion(self, payload: dict) -> dict:
         return self._gmail_operation(lambda: self._save_suggestion(payload))
+
+    def _preview_send(self, payload: dict) -> dict:
+        review = self._review
+        if set(payload) != {"review", "body"} or review is None or payload.get("review") != review.token or self._inbox is None:
+            raise GmailSendError("gmailSendExpired")
+        self._pending_send = None
+        body = reply_body(payload["body"])
+        thread, headers = self._inbox.reply_metadata(review.message_id)
+        account = self._inbox.account_email()
+        reply = GmailReply.prepare(review.message_id, thread, headers, account, body)
+        self._send_receipts.check(reply)
+        if self._gmail_sender is None or self._gmail_sender.email.casefold() != reply.sender.casefold():
+            self._gmail_sender = authorize_sender(self.client_config, reply.sender)
+        pending = _PendingSend(token_urlsafe(24), review.token, monotonic() + _GMAIL_SEND_REVIEW_SECONDS, reply)
+        self._pending_send = pending
+        return {"confirmation": pending.token, "sender": reply.sender, "recipient": reply.recipient,
+                "subject": reply.subject, "body": reply.body}
+
+    def preview_send(self, payload: dict) -> dict:
+        return self._gmail_operation(lambda: self._preview_send(payload))
+
+    def _cancel_send(self, payload: dict) -> dict:
+        pending = self._pending_send
+        if set(payload) != {"confirmation"} or pending is None or payload.get("confirmation") != pending.token:
+            raise GmailSendError("gmailSendExpired")
+        self._pending_send = None
+        return {"cancelled": True}
+
+    def cancel_send(self, payload: dict) -> dict:
+        return self._gmail_operation(lambda: self._cancel_send(payload))
+
+    def _confirm_send(self, payload: dict) -> dict:
+        if set(payload) != {"confirmation", "confirmed"} or payload.get("confirmed") is not True:
+            raise GmailSendError("gmailSendConfirm")
+        pending, review, sender = self._pending_send, self._review, self._gmail_sender
+        if pending is None or review is None or sender is None or payload["confirmation"] != pending.token:
+            raise GmailSendError("gmailSendExpired")
+        self._pending_send = None
+        if monotonic() >= pending.expires or pending.source_review != review.token:
+            raise GmailSendError("gmailSendExpired")
+        attempt = token_urlsafe(18)
+        self._send_receipts.reserve(attempt, pending.reply)
+        try:
+            message_id = sender.send(pending.reply)
+        except GmailSendError as error:
+            code = str(error)
+            if code == "gmailSendPermission":
+                self._gmail_sender = None
+            try:
+                self._send_receipts.finish(attempt, "unknown" if code == "gmailSendUnknown" else "rejected")
+            except sqlite3.Error:
+                raise GmailSendError("gmailSendUnknown") from None
+            raise
+        try:
+            self._send_receipts.finish(attempt, "sent", message_id)
+        except sqlite3.Error:
+            raise GmailSendError("gmailSendUnknown") from None
+        return {"sent": True}
+
+    def confirm_send(self, payload: dict) -> dict:
+        return self._gmail_operation(lambda: self._confirm_send(payload))
 
 
 class DashboardServer(ThreadingHTTPServer):
@@ -699,6 +788,9 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 run_id = voice_run_id(runs[0])
                 self._json(HTTPStatus.OK, voice_action(run_id, self._read_body("audio/wav", MAX_AUDIO_BYTES)))
                 return
+            if self.path == "/api/gmail/reply/preview":
+                self._json(HTTPStatus.OK, panel.preview_send(self._read_json(_MAX_GMAIL_REPLY_BYTES)))
+                return
             post = {
                 "/api/voice/live/start": panel.live_voice.start, "/api/voice/live/cancel": panel.live_voice.cancel,
                 "/api/diagnostics": panel.test_engines,
@@ -709,6 +801,8 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 "/api/calendar/events": panel.calendar_events,
                 "/api/gmail/connect": panel.connect, "/api/gmail/disconnect": panel.disconnect,
                 "/api/gmail/review": panel.review_message, "/api/gmail/save": panel.save_suggestion,
+                "/api/gmail/reply/cancel": panel.cancel_send,
+                "/api/gmail/reply/confirm": panel.confirm_send,
             }.get(self.path)
             if post is not None:
                 self._json(HTTPStatus.OK, post(self._read_json()))

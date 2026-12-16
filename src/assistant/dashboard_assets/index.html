@@ -255,6 +255,32 @@
       <button id="confirm-save" type="button" class="button primary" data-text="save">Guardar tarea</button>
     </div>
   </dialog>
+  <dialog id="gmail-reply-dialog" aria-labelledby="gmail-reply-title">
+    <h2 id="gmail-reply-title" data-text="gmailReplyTitle">Responder por Gmail</h2>
+    <form id="gmail-reply-form">
+      <div id="gmail-reply-editor">
+        <label for="gmail-reply-body" data-text="gmailReplyBody">Mensaje</label>
+        <textarea id="gmail-reply-body" rows="6" required maxlength="4000"></textarea>
+        <p class="muted" data-text="gmailReplyHelp">Google puede pedir permiso de envío al revisar. Después confirmarás el correo exacto.</p>
+      </div>
+      <div id="gmail-reply-preview" hidden>
+        <h3 id="gmail-reply-review-heading" tabindex="-1" data-text="gmailReplyCheck">Revisa este correo antes de enviarlo</h3>
+        <dl>
+          <dt data-text="gmailReplyFrom">De</dt><dd id="gmail-reply-from"></dd>
+          <dt data-text="gmailReplyTo">Para</dt><dd id="gmail-reply-to"></dd>
+          <dt data-text="gmailReplySubject">Asunto</dt><dd id="gmail-reply-subject"></dd>
+          <dt data-text="gmailReplyBody">Mensaje</dt><dd id="gmail-reply-text"></dd>
+        </dl>
+      </div>
+      <p id="gmail-reply-notice" class="notice" role="status" hidden></p>
+      <div class="actions dialog-actions">
+        <button id="gmail-reply-cancel" type="button" class="button" data-text="gmailReplyClose">Cancelar</button>
+        <button id="gmail-reply-edit" type="button" class="button" data-text="gmailReplyEdit" hidden>Editar</button>
+        <button id="gmail-reply-review" type="submit" class="button primary" data-text="gmailReplyReview">Revisar envío</button>
+        <button id="gmail-reply-send" type="button" class="button primary" data-text="gmailReplySend" hidden>Confirmar y enviar</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="reminder-dialog" aria-labelledby="reminder-heading">
     <h2 id="reminder-heading" data-text="reminderHeading">Recordatorio local</h2>
     <form id="reminder-form">

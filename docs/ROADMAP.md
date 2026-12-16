@@ -16,7 +16,7 @@ Production and research share this roadmap. Each milestone is independently test
 The owner directed the project to finish Phase 4, return to the remaining Phase 3 work, and then begin Phase 5. This is the order for the remaining work. Existing milestones retain their individual acceptance evidence. [Decision log](DECISIONS.md)
 
 1. **Phase 4.** The supervised Chat reminder and live microphone transcription have passed their [reminder](CHAT_REMINDER_EVALUATION.md) and [live transcription](VOICE_EVALUATION.md#live-transcription) checks. The CPU scene-understanding evaluations are complete for [fixed choices](QWEN_VISION_EVALUATION.md) and [open questions](QWEN_OPEN_VISION_EVALUATION.md). [Dashboard image questions](DASHBOARD_IMAGE_QUESTIONS_EVALUATION.md) are available as an experimental local workflow. The [real Windows window check](IMAGE_OCR_EVALUATION.md#real-windows-notepad-window) matched the synthetic Notepad reference at 120% zoom and recorded numeric recognition errors at other zoom levels.
-2. **Phase 3.** The [primary Google Calendar reader](GOOGLE_CALENDAR_EVALUATION.md) and [local appointment draft](APPOINTMENT_DRAFT_EVALUATION.md) are evaluated with synthetic data. [Approved public web reading from Chat](WEB_READING_EVALUATION.md) is verified with synthetic cases and two live documentation pages. The first [permission-scoped local MCP tool](MCP_DOCUMENT_SEARCH_EVALUATION.md) searches existing document snapshots from Chat. Confirm the owner's live Calendar read before seeking approval for writes. Appointment writes and explicitly authorized Gmail sending remain pending. The local reminder, task, commitment extraction, and Gmail read and draft milestones have their own evidence.
+2. **Phase 3.** The [primary Google Calendar reader](GOOGLE_CALENDAR_EVALUATION.md) and [local appointment draft](APPOINTMENT_DRAFT_EVALUATION.md) are evaluated with synthetic data. [Approved public web reading from Chat](WEB_READING_EVALUATION.md) is verified with synthetic cases and two live documentation pages. The first [permission-scoped local MCP tool](MCP_DOCUMENT_SEARCH_EVALUATION.md) searches existing document snapshots from Chat. [Supervised Gmail sending](GMAIL_SEND_EVALUATION.md) is implemented and evaluated with simulated Gmail. Live Gmail send verification awaits separate owner approval. Confirm the owner's live Calendar read before seeking approval for appointment writes.
 3. **Phase 5.** Begin telephony and consent workflows, predictive analytics and Power BI monitoring, and the 24/7 deployment assessment after the Phase 3 work is accepted.
 
 ## First research milestone
@@ -149,6 +149,10 @@ The `intent` research group uses the project-local CPython 3.12 x64 environment 
 ## Phase 3 Gmail reply preview milestone
 
 **Implemented and evaluated with synthetic Gmail responses.** `mail draft --gmail-id` uses the existing read grant to open one message and the local model to produce a reply preview. The evaluation used the installed model and verified the recipient, subject, and the requested acknowledgement and deadline question. Live draft preview awaits an owner-selected message. [Gmail draft evaluation](GMAIL_DRAFT_EVALUATION.md)
+
+## Phase 3 supervised Gmail reply milestone
+
+**Implemented with owner approval and verified with simulated Gmail.** A manually written dashboard reply requires a separate send grant, a verified matching account, and confirmation of the exact displayed reply. Durable receipts prevent duplicates and block another Kira reply to the source message when the send outcome is uncertain. A real send awaits separate owner authorization. [Supervised Gmail send evaluation](GMAIL_SEND_EVALUATION.md)
 
 ## Phase 3 Gmail commitment preview milestone
 

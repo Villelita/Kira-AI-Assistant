@@ -287,6 +287,10 @@ A bounded Spanish parser recognizes direct appointment commands in Chat. The bro
 
 The preview calculates the end instant by adding duration to the start timestamp, then formats both instants locally with their UTC offsets. A reviewed draft returns to the editable form before a new preview is calculated. Browser state owns the draft and discards it when the dialog closes. [Appointment draft evaluation](APPOINTMENT_DRAFT_EVALUATION.md)
 
+## Supervised Gmail replies
+
+The Gmail panel routes preview, cancellation, and confirmation through separate session-protected endpoints. The server reads reply metadata with the existing inbox grant, resolves one eligible target, and checks that the separately authorized send account matches the inbox account. The server holds an immutable reply and an expiring one-time confirmation. It reserves a SQLite receipt before the provider call, serializes the confirmed reply as plain-text MIME, and submits it with the original thread ID. Responses update the receipt to accepted, rejected, or uncertain. A pending receipt also blocks another send after a crash. [Gmail threaded replies](https://developers.google.com/workspace/gmail/api/guides/threads) · [Supervised Gmail send evaluation](GMAIL_SEND_EVALUATION.md)
+
 ## Approved public web reading from Chat
 
 A directly typed or pasted link, optionally prefixed with a short Spanish or English request, routes to the dashboard's session-protected `POST /api/chat/web` endpoint. The reader validates one approved HTTPS destination before network access, connects to a validated public address with TLS for the approved hostname, and reads a bounded HTML response. An independent extractor prioritizes paragraphs in the main article, keeps up to three distinct excerpts, and returns them with the title and source URL. The browser renders the result alongside Chat, outside the conversation passed to the language model. [Web reading evaluation](WEB_READING_EVALUATION.md)

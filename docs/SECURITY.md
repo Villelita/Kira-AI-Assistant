@@ -89,6 +89,12 @@ The Calendar panel uses the authenticated loopback boundary and an explicit conn
 
 Direct appointment requests prepare a preview in page memory. The editor and preview make zero API requests. Titles render as plain text, and the draft is cleared when the dialog closes. Imported text and model replies cannot activate the appointment route. [Appointment draft evaluation](APPOINTMENT_DRAFT_EVALUATION.md)
 
+## Supervised Gmail sending boundary
+
+The inbox grant stays read-only. A separate `gmail.send` grant and basic identity scopes are used to verify the sending account against the inbox profile. The server derives the recipient and thread from a selected Gmail message and rejects list mail, automatic senders, ambiguous recipients, and invalid reply headers. The verified account, recipient, subject, and body render as plain text. Only an authenticated, unexpired confirmation can submit the server-held reply. Canceling or editing invalidates that confirmation.
+
+Receipts store operation identifiers, hashes, timing, outcome, and the returned Gmail message ID when available. The dashboard holds credentials and the pending body in memory. A duplicate accepted reply is blocked. A pending or uncertain receipt blocks another attempt for the source message across app restarts. The dashboard directs the owner to check **Sent** to reconcile the outcome. [Gmail scope reference](https://developers.google.com/workspace/gmail/api/auth/scopes) · [Supervised Gmail send evaluation](GMAIL_SEND_EVALUATION.md)
+
 ## Public web reading boundary
 
 The local session endpoint accepts only an explicit URL. The server validates the exact HTTPS authority against the approved documentation hosts before resolving DNS. It rejects the entire answer if a resolved address is nonpublic, connects directly to a validated address, and verifies TLS against the approved hostname. An allowed request uses a single credential-free GET, rejects redirects and unsupported response types, and enforces a response size limit and transport timeout. [OWASP server-side request forgery prevention](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html) · [Web reading evaluation](WEB_READING_EVALUATION.md)
