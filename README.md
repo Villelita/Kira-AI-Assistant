@@ -49,6 +49,10 @@ Choose **Today** or **This week**, or type `¿Qué tengo hoy?` or `¿Qué citas 
 
 Type a direct Spanish request such as `Agenda una revisión el viernes a las 11:00 por 30 minutos`. Kira shows an editable local preview with the title, start, end, duration, and time zone. Enter a time with minutes or specify a.m. or p.m. when Kira asks for clarification. Choose **Edit** to revise the fields or **Discard draft** to close the preview. Calendar consent is needed for the separate live agenda workflow. [Appointment draft evaluation](docs/APPOINTMENT_DRAFT_EVALUATION.md)
 
+### Summarize a public link from Chat
+
+Paste a direct HTTPS URL from `docs.python.org` or `developer.mozilla.org` into **Chat** and select **Send**. You can also type `Resume este enlace` or `Summarize this link` before the URL. Kira displays up to three short excerpts in the source language and a link to open the original page. Use a direct HTML page URL without query parameters. [Example Python documentation page](https://docs.python.org/3.12/library/zoneinfo.html) · [Web reading evaluation](docs/WEB_READING_EVALUATION.md)
+
 ### Listen to a chat reply
 
 From the project root, use the existing `.venv` and install the optional speech engine and verified model.

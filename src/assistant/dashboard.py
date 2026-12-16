@@ -41,6 +41,7 @@ from .speech import LocalSpeech, SpeechError
 from .spoken_reply import SpokenReply
 from .tasks import Task, TaskError, TaskStore
 from .voice import LANGUAGES, MAX_AUDIO_BYTES, MAX_SECONDS, TIMEOUT_SECONDS as VOICE_TIMEOUT, LocalWhisper, VoiceError
+from .web_read import WebReadError, summarize_web_link
 
 
 _ASSET_ROOT = Path(__file__).with_name("dashboard_assets")
@@ -149,6 +150,7 @@ class Dashboard:
         self._active_image: tuple[str, Event] | None = None
         self._gmail_lock = Lock()
         self._calendar_lock = Lock()
+        self._web_lock = Lock()
         self._calendar: GoogleCalendar | None = None
         self._inbox: GmailInbox | None = None
         self._messages: list[dict] = []
@@ -156,6 +158,27 @@ class Dashboard:
 
     def voice_status(self) -> dict:
         return {"ready": self.voice.ready(), "max_seconds": MAX_SECONDS}
+
+    def read_web_link(self, payload: dict) -> dict:
+        if set(payload) != {"url"} or not isinstance(payload["url"], str):
+            raise PanelError(HTTPStatus.BAD_REQUEST, "webInvalid")
+        if not self._web_lock.acquire(blocking=False):
+            raise PanelError(HTTPStatus.CONFLICT, "webBusy")
+        try:
+            return asdict(summarize_web_link(payload["url"]))
+        except WebReadError as error:
+            code = str(error)
+            status = {
+                "webInvalid": HTTPStatus.BAD_REQUEST,
+                "webSourceBlocked": HTTPStatus.FORBIDDEN,
+                "webTimeout": HTTPStatus.GATEWAY_TIMEOUT,
+                "webTooLarge": HTTPStatus.UNPROCESSABLE_ENTITY,
+                "webFormat": HTTPStatus.UNPROCESSABLE_ENTITY,
+                "webNoText": HTTPStatus.UNPROCESSABLE_ENTITY,
+            }.get(code, HTTPStatus.BAD_GATEWAY)
+            raise PanelError(status, code) from None
+        finally:
+            self._web_lock.release()
 
     def engine_status(self) -> dict:
         return diagnose(self.voice, self.speech, self.image_ocr, run=False)
@@ -659,6 +682,7 @@ class _DashboardRequest(BaseHTTPRequestHandler):
             post = {
                 "/api/voice/live/start": panel.live_voice.start, "/api/voice/live/cancel": panel.live_voice.cancel,
                 "/api/diagnostics": panel.test_engines,
+                "/api/chat/web": panel.read_web_link,
                 "/api/tasks/add": panel.add_task, "/api/tasks/complete": panel.complete_task,
                 "/api/calendar/connect": panel.connect_calendar, "/api/calendar/disconnect": panel.disconnect_calendar,
                 "/api/calendar/events": panel.calendar_events,

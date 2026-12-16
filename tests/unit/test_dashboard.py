@@ -23,6 +23,7 @@ from src.assistant.speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
 from src.assistant.speech import LocalSpeech, SpeechError, _pcm_wav
 from src.assistant.tasks import TaskStore
 from src.assistant.voice import MAX_AUDIO_BYTES, MAX_SECONDS, VoiceError
+from src.assistant.web_read import WebReadError, WebSummary
 
 
 class _InMemorySocket:
@@ -76,6 +77,34 @@ class DashboardTests(unittest.TestCase):
 
     def post(self, path, data):
         return self.request(path, method="POST", data=data)[:2]
+
+    def test_web_summary_requires_a_local_session_and_only_accepts_the_url(self):
+        path = "/api/chat/web"
+        url = "https://docs.python.org/3/"
+        with patch("src.assistant.dashboard.summarize_web_link", return_value=WebSummary(url, "Docs", ("Quote",))) as read:
+            self.assertEqual(self.request(path, method="POST", data={"url": url}, authenticated=False)[:2],
+                             (401, {"error": "session"}))
+            self.assertEqual(self.request(path, method="POST", data={"url": url},
+                                          headers={"Origin": "https://docs.python.org"})[:2],
+                             (403, {"error": "origin"}))
+            self.assertEqual(self.post(path, {"url": url, "prompt": "private data"}), (400, {"error": "webInvalid"}))
+            self.assertEqual(self.post(path, {"url": [url]}), (400, {"error": "webInvalid"}))
+            read.assert_not_called()
+            self.assertEqual(self.post(path, {"url": url}), (200, {"url": url, "title": "Docs", "summary": ["Quote"]}))
+            read.assert_called_once_with(url)
+
+    def test_web_summary_denies_unapproved_urls_and_releases_lock_after_timeout(self):
+        path = "/api/chat/web"
+        self.assertEqual(self.post(path, {"url": "https://localhost/"}), (403, {"error": "webSourceBlocked"}))
+        url = "https://developer.mozilla.org/en-US/docs/Web/API/URL"
+        with patch("src.assistant.dashboard.summarize_web_link", side_effect=[
+            WebReadError("webTimeout"), WebSummary(url, "URL", ("Quote",)),
+        ]) as read:
+            with self.server.panel._web_lock:
+                self.assertEqual(self.post(path, {"url": url}), (409, {"error": "webBusy"}))
+                read.assert_not_called()
+            self.assertEqual(self.post(path, {"url": url}), (504, {"error": "webTimeout"}))
+            self.assertEqual(self.post(path, {"url": url})[0], 200)
 
     def test_reminder_preview_requires_local_authorization_and_never_writes(self):
         base = "/api/chat/reminders/"
