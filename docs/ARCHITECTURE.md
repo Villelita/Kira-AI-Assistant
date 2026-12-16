@@ -287,6 +287,10 @@ A bounded Spanish parser recognizes direct appointment commands in Chat. The bro
 
 The preview calculates the end instant by adding duration to the start timestamp, then formats both instants locally with their UTC offsets. A reviewed draft returns to the editable form before a new preview is calculated. Browser state owns the draft and discards it when the dialog closes. [Appointment draft evaluation](APPOINTMENT_DRAFT_EVALUATION.md)
 
+## Approved public web reading from Chat
+
+A directly typed or pasted link, optionally prefixed with a short Spanish or English request, routes to the dashboard's session-protected `POST /api/chat/web` endpoint. The reader validates one approved HTTPS destination before network access, connects to a validated public address with TLS for the approved hostname, and reads a bounded HTML response. An independent extractor prioritizes paragraphs in the main article, keeps up to three distinct excerpts, and returns them with the title and source URL. The browser renders the result alongside Chat, outside the conversation passed to the language model. [Web reading evaluation](WEB_READING_EVALUATION.md)
+
 ## Local browser dashboard
 
 `scripts/open-dashboard.cmd` starts `src.assistant.dashboard`. The Python standard-library server serves local HTML, CSS, and JavaScript on `127.0.0.1:8765` by default. The client adapts to narrow windows, translates interface labels and messages between Spanish and English, formats dates with the active locale, and stores the language preference for the dashboard origin in browser storage. The header and the local SQLite database drive status and item counts.
