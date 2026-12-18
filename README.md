@@ -8,7 +8,7 @@ Phase 0 recorded the project plan and measured the development environment. Phas
 
 Phase 2 added local document retrieval, personal memory, and a Spanish intent-classification experiment. Phase 3 now includes persistent local reminders, manual tasks, task suggestions from Spanish notes, and local email review and reply drafts.
 
-Phase 5 has started with an inbound-call simulator using scripted events and optional local synthetic audio. [Text simulation](docs/SIMULATED_CALL_EVALUATION.md) · [Audio evaluation](docs/SIMULATED_CALL_AUDIO_EVALUATION.md)
+Phase 5 includes inbound-call simulation and supervised outbound-call simulation using scripted events and local synthetic audio. [Inbound audio evaluation](docs/SIMULATED_CALL_AUDIO_EVALUATION.md) · [Outbound evaluation](docs/SIMULATED_OUTBOUND_CALL_EVALUATION.md)
 
 The development machine runs Windows 11 x64 with an Intel Core i5-12500H, 31.71 GiB of RAM visible to Windows, and an RTX 3050 Laptop GPU with 4 GiB of VRAM. The [hardware assessment](docs/HARDWARE_ASSESSMENT.md) records the available interpreter, CUDA checks, and measured capacity.
 
@@ -348,6 +348,14 @@ Use `--audio` to run the scenario through the installed Supertonic voice and Whi
 
 ```powershell
 & .\.venv\Scripts\python.exe -B -X utf8 -m src.assistant call simulate --audio --wav .local\call-demo.wav
+```
+
+## Simulate an outbound call
+
+Run the outbound scenario and review the fictitious contact and purpose shown in the terminal. Type `MARCAR` to confirm this simulation, or press Enter to cancel. Kira's spoken disclosure and the contact's scripted consent come after the simulated answer. The `--wav` option saves released synthetic audio to a new file. [Outbound scenarios and evaluation](docs/SIMULATED_OUTBOUND_CALL_EVALUATION.md)
+
+```powershell
+& .\.venv\Scripts\python.exe -B -X utf8 -m src.assistant call simulate-outbound --wav .local\outbound-demo.wav
 ```
 
 ## Project documentation

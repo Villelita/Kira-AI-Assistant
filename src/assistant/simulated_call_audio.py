@@ -1,16 +1,18 @@
-"""Offline speech transport for synthetic inbound call scenarios."""
+"""Offline speech transport for synthetic call scenarios."""
 
 import io
 import struct
 import sys
 import wave
 from array import array
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from time import perf_counter
 
 from .knowledge import resolve_source_path
-from .simulated_calls import CallReport, CallState, simulate_call
+from .simulated_calls import CallMedia, CallReport, CallState, OutboundPreview, simulate_call, simulate_outbound_call
 from .speech import LocalSpeech, SpeechError
 from .voice import MAX_SECONDS, SAMPLE_RATE, LocalWhisper, VoiceError
 
@@ -126,8 +128,9 @@ class _LocalCallAudio:
         return _PAUSE.join(segments)
 
 
-def simulate_audio_call(
-    scenario: str, destination: Path | None = None, *, speech: LocalSpeech | None = None, whisper: LocalWhisper | None = None,
+def _run_audio(
+    scenario: Callable[[CallMedia], CallReport], destination: Path | None,
+    speech: LocalSpeech | None, whisper: LocalWhisper | None,
 ) -> tuple[CallReport, AudioMetrics]:
     if destination is not None:
         destination = resolve_source_path(destination, extensions=(".wav",))
@@ -136,10 +139,25 @@ def simulate_audio_call(
         if not destination.parent.is_dir():
             raise SimulatedAudioError("The WAV output folder does not exist.")
     media = _LocalCallAudio(speech if speech is not None else LocalSpeech(), whisper if whisper is not None else LocalWhisper())
-    report = simulate_call(scenario, media)
+    report = scenario(media)
     frames = media.render(report.state)
     if destination is not None and frames:
         with destination.open("xb") as output:
             output.write(_wave_bytes(frames))
     return report, AudioMetrics(media.synthesis_calls, media.transcription_calls, media.synthesis_seconds,
                                 media.transcription_seconds, len(media.caller_turns), len(frames) / (2 * SAMPLE_RATE))
+
+
+def simulate_audio_call(
+    scenario: str, destination: Path | None = None, *, speech: LocalSpeech | None = None, whisper: LocalWhisper | None = None,
+) -> tuple[CallReport, AudioMetrics]:
+    return _run_audio(partial(simulate_call, scenario), destination, speech, whisper)
+
+
+def simulate_outbound_audio_call(
+    preview: OutboundPreview, confirmed: bool, destination: Path | None = None, *,
+    speech: LocalSpeech | None = None, whisper: LocalWhisper | None = None,
+) -> tuple[CallReport, AudioMetrics]:
+    if confirmed is not True:
+        return simulate_outbound_call(preview, False), AudioMetrics(0, 0, 0.0, 0.0, 0, 0.0)
+    return _run_audio(partial(simulate_outbound_call, preview, True), destination, speech, whisper)

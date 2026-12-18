@@ -1,4 +1,4 @@
-"""Run deterministic, synthetic inbound calls through a consent boundary."""
+"""Run deterministic, synthetic calls through authorization and consent boundaries."""
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -11,13 +11,21 @@ DISCLOSURE = (
     "Soy Kira, un asistente de inteligencia artificial. ¿Aceptas que transcriba esta llamada "
     "y use el texto para preparar un resumen y sugerir tareas?"
 )
-_AUTHORIZED_CONTACTS = frozenset({"fixture-irene"})
+_FIXTURE_CONTACT = "fixture-irene"
+_AUTHORIZED_CONTACTS = frozenset({_FIXTURE_CONTACT})
+_OUTBOUND_PURPOSE = "confirmar el envío del material del taller"
+_OUTBOUND_DISCLOSURE = (
+    f"Hola, habla Kira, un asistente de inteligencia artificial. Llamo para {_OUTBOUND_PURPOSE}. "
+    "¿Aceptas que transcriba esta llamada para preparar un resumen y sugerir tareas?"
+)
 _MAX_TURNS = 24
 _MAX_TURN_CHARS = 500
 
 
 class CallState(StrEnum):
     IDLE = "idle"
+    READY_TO_DIAL = "ready_to_dial"
+    DIALING = "dialing"
     AWAITING_DISCLOSURE = "awaiting_disclosure"
     AWAITING_CONSENT = "awaiting_consent"
     CONSENTED = "consented"
@@ -27,10 +35,13 @@ class CallState(StrEnum):
     WITHDRAWN = "withdrawn"
     DISCONNECTED = "disconnected"
     ENDED_WITHOUT_CONSENT = "ended_without_consent"
+    CANCELLED_BEFORE_DIAL = "cancelled_before_dial"
+    NO_ANSWER = "no_answer"
 
 
 _TERMINAL = frozenset({CallState.COMPLETED, CallState.UNAUTHORIZED, CallState.DECLINED,
-                       CallState.WITHDRAWN, CallState.DISCONNECTED, CallState.ENDED_WITHOUT_CONSENT})
+                       CallState.WITHDRAWN, CallState.DISCONNECTED, CallState.ENDED_WITHOUT_CONSENT,
+                       CallState.CANCELLED_BEFORE_DIAL, CallState.NO_ANSWER})
 
 
 @dataclass(frozen=True)
@@ -64,6 +75,13 @@ class CallReport:
     suggestions: tuple[Candidate, ...] = ()
 
 
+@dataclass(frozen=True)
+class OutboundPreview:
+    scenario: str
+    contact: str
+    purpose: str
+
+
 class CallMedia(Protocol):
     def disclose(self, text: str) -> None: ...
 
@@ -72,9 +90,11 @@ class CallMedia(Protocol):
     def discard(self) -> None: ...
 
 
-class SimulatedInboundCall:
-    def __init__(self, media: CallMedia | None = None) -> None:
+class _SimulatedCall:
+    def __init__(self, media: CallMedia | None, *, outbound: bool = False) -> None:
         self._media = media
+        self._outbound = outbound
+        self._announcement = _OUTBOUND_DISCLOSURE if outbound else DISCLOSURE
         self._state = CallState.IDLE
         self._sequence = 0
         self._disclosed = False
@@ -94,14 +114,16 @@ class SimulatedInboundCall:
     def _transition(self, event: CallEvent) -> str:
         if self._state in _TERMINAL:
             return "call_closed"
-        if event.kind == "incoming" and self._state == CallState.IDLE:
+        if self._outbound and self._state in {CallState.IDLE, CallState.READY_TO_DIAL, CallState.DIALING}:
+            return self._outbound_transition(event)
+        if event.kind == "incoming" and not self._outbound and self._state == CallState.IDLE:
             if event.value not in _AUTHORIZED_CONTACTS:
                 return self._close(CallState.UNAUTHORIZED, "contact_denied")
             self._state = CallState.AWAITING_DISCLOSURE
             return "contact_authorized"
         if event.kind == "disclosure" and self._state == CallState.AWAITING_DISCLOSURE:
             if self._media is not None:
-                self._media.disclose(DISCLOSURE)
+                self._media.disclose(self._announcement)
             self._disclosed = True
             self._state = CallState.AWAITING_CONSENT
             return "ai_disclosed"
@@ -122,6 +144,26 @@ class SimulatedInboundCall:
                     return self._close(CallState.ENDED_WITHOUT_CONSENT, "no_consent")
                 self._state = CallState.COMPLETED
                 return "ready_for_review"
+        return "invalid_transition"
+
+    def _outbound_transition(self, event: CallEvent) -> str:
+        if self._state == CallState.IDLE:
+            if event.kind == "outbound_cancelled":
+                return self._close(CallState.CANCELLED_BEFORE_DIAL, "owner_did_not_confirm")
+            if event.kind == "outbound_denied":
+                return self._close(CallState.UNAUTHORIZED, "preview_denied")
+            if event.kind == "outbound_confirmed" and event.value == _FIXTURE_CONTACT:
+                self._state = CallState.READY_TO_DIAL
+                return "owner_confirmed"
+        if self._state == CallState.READY_TO_DIAL and event.kind == "dial":
+            self._state = CallState.DIALING
+            return "simulated_dial_started"
+        if self._state == CallState.DIALING:
+            if event.kind == "answered":
+                self._state = CallState.AWAITING_DISCLOSURE
+                return "simulated_contact_answered"
+            if event.kind == "no_answer":
+                return self._close(CallState.NO_ANSWER, "simulated_contact_did_not_answer")
         return "invalid_transition"
 
     def _close(self, state: CallState, outcome: str) -> str:
@@ -145,7 +187,7 @@ class SimulatedInboundCall:
         return "dialogue_accepted"
 
     def report(self) -> CallReport:
-        disclosure = DISCLOSURE if self._disclosed else None
+        disclosure = self._announcement if self._disclosed else None
         audit = tuple(self._audit)
         if self._state != CallState.COMPLETED:
             return CallReport(self._state, disclosure, audit)
@@ -163,7 +205,12 @@ class SimulatedInboundCall:
         return CallReport(self._state, disclosure, audit, transcript, summary, suggestions)
 
 
-_INCOMING = CallEvent(1, "incoming", "fixture-irene")
+class SimulatedInboundCall(_SimulatedCall):
+    def __init__(self, media: CallMedia | None = None) -> None:
+        super().__init__(media)
+
+
+_INCOMING = CallEvent(1, "incoming", _FIXTURE_CONTACT)
 _DISCLOSED = CallEvent(2, "disclosure")
 _GRANTED = CallEvent(3, "consent_granted")
 _START = (_INCOMING, _DISCLOSED, _GRANTED)
@@ -183,9 +230,38 @@ _SCENARIOS = {
 }
 SCENARIOS = tuple(_SCENARIOS)
 
+_ANSWERED = (CallEvent(3, "answered"), CallEvent(4, "disclosure"))
+_OUTBOUND_SCENARIOS = {
+    "answered": (*_ANSWERED, CallEvent(5, "consent_granted"),
+                 CallEvent(6, "dialogue", "El material del taller ya está listo."),
+                 CallEvent(7, "dialogue", "Irene confirmará el envío mañana."), CallEvent(8, "hangup")),
+    "no-answer": (CallEvent(3, "no_answer"),),
+    "declined": (*_ANSWERED, CallEvent(5, "consent_declined")),
+}
+OUTBOUND_SCENARIOS = tuple(_OUTBOUND_SCENARIOS)
+
 
 def simulate_call(scenario: str, media: CallMedia | None = None) -> CallReport:
     call = SimulatedInboundCall(media)
     for event in _SCENARIOS[scenario]:
         call.accept(event)
+    return call.report()
+
+
+def preview_outbound_call(scenario: str) -> OutboundPreview:
+    if scenario not in _OUTBOUND_SCENARIOS:
+        raise ValueError("Unknown outbound call scenario.")
+    return OutboundPreview(scenario, "Irene (contacto ficticio)", _OUTBOUND_PURPOSE.capitalize())
+
+
+def simulate_outbound_call(preview: OutboundPreview, confirmed: bool, media: CallMedia | None = None) -> CallReport:
+    call = _SimulatedCall(media, outbound=True)
+    if confirmed is not True:
+        call.accept(CallEvent(1, "outbound_cancelled"))
+    elif preview.scenario not in _OUTBOUND_SCENARIOS or preview != preview_outbound_call(preview.scenario):
+        call.accept(CallEvent(1, "outbound_denied"))
+    else:
+        for event in (CallEvent(1, "outbound_confirmed", _FIXTURE_CONTACT), CallEvent(2, "dial"),
+                      *_OUTBOUND_SCENARIOS[preview.scenario]):
+            call.accept(event)
     return call.report()
