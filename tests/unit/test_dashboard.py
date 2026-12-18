@@ -21,6 +21,8 @@ from src.assistant.image_ocr import MAX_IMAGE_BYTES, ImageOcrError
 from src.assistant.llama import ConsoleInferenceTimeout
 from src.assistant.mcp_documents import DocumentSearchError
 from src.assistant.reminders import ReminderStore, utc_timestamp
+from src.assistant.simulated_call_audio import AudioMetrics, RenderedCall, SimulatedAudioError
+from src.assistant.simulated_calls import preview_outbound_call, simulate_call, simulate_outbound_call
 from src.assistant.speech import MAX_REQUEST_BYTES as MAX_SPEECH_REQUEST_BYTES
 from src.assistant.speech import LocalSpeech, SpeechError, _pcm_wav
 from src.assistant.tasks import TaskStore
@@ -79,6 +81,65 @@ class DashboardTests(unittest.TestCase):
 
     def post(self, path, data):
         return self.request(path, method="POST", data=data)[:2]
+
+    def test_dashboard_calls_authenticate_and_reject_client_destinations(self):
+        path = "/api/calls/inbound"
+        payload = {"scenario": "granted"}
+        with patch("src.assistant.dashboard_calls.render_call_audio") as render:
+            self.assertEqual(self.request(path, method="POST", data=payload, authenticated=False)[:2], (401, {"error": "session"}))
+            self.assertEqual(self.request(path, method="POST", data=payload, headers={"Origin": "https://invalid.example"})[:2],
+                             (403, {"error": "origin"}))
+            self.assertEqual(self.post(path, {**payload, "number": "synthetic"}), (400, {"error": "callInvalid"}))
+            self.assertEqual(self.post("/api/calls/outbound/preview", {"scenario": "answered", "contact": "Other"})[0], 400)
+            render.assert_not_called()
+
+    def test_dashboard_cancel_replacement_and_expiry_never_run_call(self):
+        base = "/api/calls/outbound"
+        scenario = {"scenario": "answered"}
+        with patch("src.assistant.dashboard_calls.render_call_audio") as render:
+            _, first = self.post(f"{base}/preview", scenario)
+            _, replacement = self.post(f"{base}/preview", scenario)
+            self.assertEqual(self.post(f"{base}/confirm", {"review": first["review"], "confirmed": True})[0], 409)
+            approval = {"review": replacement["review"], "confirmed": True}
+            self.assertEqual(self.post(f"{base}/confirm", {**approval, "scenario": "declined"})[0], 400)
+            with patch.object(self.server, "session_key", "a-different-session"):
+                self.assertEqual(self.post(f"{base}/confirm", approval)[0], 409)
+            self.assertEqual(self.post(f"{base}/cancel", {"review": replacement["review"]}), (200, {"cancelled": True}))
+            self.assertEqual(self.post(f"{base}/confirm", approval), (409, {"error": "callReviewExpired"}))
+            with patch("src.assistant.dashboard_calls.monotonic", side_effect=[100, 400]):
+                _, expired = self.post(f"{base}/preview", scenario)
+                self.assertEqual(self.post(f"{base}/confirm", {"review": expired["review"], "confirmed": True})[0], 409)
+            render.assert_not_called()
+
+    def test_dashboard_confirm_uses_reviewed_scenario_once_and_shares_engine_lock(self):
+        base = "/api/calls/outbound"
+        _, preview = self.post(f"{base}/preview", {"scenario": "answered"})
+        self.assertIn("Irene", preview["contact"])
+        approval = {"review": preview["review"], "confirmed": True}
+        result = RenderedCall(simulate_outbound_call(preview_outbound_call("answered"), True),
+                              AudioMetrics(1, 0, 0, 0, 0, 0.5), b"audio")
+        with patch("src.assistant.dashboard_calls.render_call_audio", return_value=result) as render:
+            with self.server.panel._inference_lock:
+                self.assertEqual(self.post(f"{base}/confirm", approval), (409, {"error": "callEngineBusy"}))
+            render.assert_not_called()
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                replies = list(workers.map(lambda _: self.post(f"{base}/confirm", approval), range(2)))
+            self.assertCountEqual([status for status, _ in replies], [200, 409])
+            response = next(body for status, body in replies if status == 200)
+            self.assertEqual(response["wav"], "YXVkaW8=")
+            self.assertEqual([item["event"] for item in response["audit"]][:2], ["outbound_confirmed", "dial"])
+            render.assert_called_once_with(preview_outbound_call("answered"), confirmed=True,
+                                           speech=self.server.panel.speech, whisper=self.server.panel.voice)
+
+    def test_dashboard_inbound_audio_error_releases_engine_and_reports_no_audio(self):
+        response = RenderedCall(simulate_call("unauthorized"), AudioMetrics(0, 0, 0, 0, 0, 0))
+        path, payload = "/api/calls/inbound", {"scenario": "unauthorized"}
+        with patch("src.assistant.dashboard_calls.render_call_audio", side_effect=[SimulatedAudioError("test"), response]):
+            self.assertEqual(self.post(path, payload), (502, {"error": "callAudioFailed"}))
+            status, body = self.post(path, payload)
+        self.assertEqual(status, 200)
+        self.assertIsNone(body["wav"])
+        self.assertEqual(body["transcript"], [])
 
     def test_web_summary_requires_a_local_session_and_only_accepts_the_url(self):
         path = "/api/chat/web"

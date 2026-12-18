@@ -185,6 +185,14 @@ form button { justify-self: start; margin-top: 4px; }
 .chat-tool-result ul { margin: 0; padding-inline-start: 1.25em; }
 .chat-tool-result li + li { margin-top: 8px; }
 .chat-tool-result a { color: var(--primary); justify-self: start; }
+.call-form { align-items: end; margin-block: 12px; }
+.call-form label, .call-form select { display: block; }
+.call-result { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.call-result audio { width: 100%; }
+.call-result ol, .call-result ul { margin: 5px 0 0; padding-inline-start: 22px; }
+.call-result summary { cursor: pointer; }
+.call-preview dt { color: var(--muted); margin-top: 8px; }
+.call-preview dd { margin-inline-start: 0; overflow-wrap: anywhere; }
 #chat-web-help { margin-top: 5px; font-size: .85rem; }
 .chat-message .speech-listen { margin-top: 8px; }
 .speech-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

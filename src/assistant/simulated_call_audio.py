@@ -5,14 +5,12 @@ import struct
 import sys
 import wave
 from array import array
-from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from time import perf_counter
 
 from .knowledge import resolve_source_path
-from .simulated_calls import CallMedia, CallReport, CallState, OutboundPreview, simulate_call, simulate_outbound_call
+from .simulated_calls import CallReport, CallState, OutboundPreview, simulate_call, simulate_outbound_call
 from .speech import LocalSpeech, SpeechError
 from .voice import MAX_SECONDS, SAMPLE_RATE, LocalWhisper, VoiceError
 
@@ -35,6 +33,13 @@ class AudioMetrics:
     transcription_seconds: float
     released_caller_turns: int
     audio_seconds: float
+
+
+@dataclass(frozen=True)
+class RenderedCall:
+    report: CallReport
+    metrics: AudioMetrics
+    wav: bytes = b""
 
 
 def _wave_bytes(frames: bytes) -> bytes:
@@ -128,8 +133,24 @@ class _LocalCallAudio:
         return _PAUSE.join(segments)
 
 
+def render_call_audio(
+    scenario: str | OutboundPreview, *, confirmed: bool = False,
+    speech: LocalSpeech | None = None, whisper: LocalWhisper | None = None,
+) -> RenderedCall:
+    outbound = isinstance(scenario, OutboundPreview)
+    if outbound and confirmed is not True:
+        return RenderedCall(simulate_outbound_call(scenario, False), AudioMetrics(0, 0, 0.0, 0.0, 0, 0.0))
+
+    media = _LocalCallAudio(speech if speech is not None else LocalSpeech(), whisper if whisper is not None else LocalWhisper())
+    report = simulate_outbound_call(scenario, True, media) if outbound else simulate_call(scenario, media)
+    frames = media.render(report.state)
+    metrics = AudioMetrics(media.synthesis_calls, media.transcription_calls, media.synthesis_seconds,
+                           media.transcription_seconds, len(media.caller_turns), len(frames) / (2 * SAMPLE_RATE))
+    return RenderedCall(report, metrics, _wave_bytes(frames) if frames else b"")
+
+
 def _run_audio(
-    scenario: Callable[[CallMedia], CallReport], destination: Path | None,
+    scenario: str | OutboundPreview, destination: Path | None, confirmed: bool,
     speech: LocalSpeech | None, whisper: LocalWhisper | None,
 ) -> tuple[CallReport, AudioMetrics]:
     if destination is not None:
@@ -138,20 +159,17 @@ def _run_audio(
             raise SimulatedAudioError("The WAV output already exists. Choose a new filename.")
         if not destination.parent.is_dir():
             raise SimulatedAudioError("The WAV output folder does not exist.")
-    media = _LocalCallAudio(speech if speech is not None else LocalSpeech(), whisper if whisper is not None else LocalWhisper())
-    report = scenario(media)
-    frames = media.render(report.state)
-    if destination is not None and frames:
+    result = render_call_audio(scenario, confirmed=confirmed, speech=speech, whisper=whisper)
+    if destination is not None and result.wav:
         with destination.open("xb") as output:
-            output.write(_wave_bytes(frames))
-    return report, AudioMetrics(media.synthesis_calls, media.transcription_calls, media.synthesis_seconds,
-                                media.transcription_seconds, len(media.caller_turns), len(frames) / (2 * SAMPLE_RATE))
+            output.write(result.wav)
+    return result.report, result.metrics
 
 
 def simulate_audio_call(
     scenario: str, destination: Path | None = None, *, speech: LocalSpeech | None = None, whisper: LocalWhisper | None = None,
 ) -> tuple[CallReport, AudioMetrics]:
-    return _run_audio(partial(simulate_call, scenario), destination, speech, whisper)
+    return _run_audio(scenario, destination, False, speech, whisper)
 
 
 def simulate_outbound_audio_call(
@@ -159,5 +177,5 @@ def simulate_outbound_audio_call(
     speech: LocalSpeech | None = None, whisper: LocalWhisper | None = None,
 ) -> tuple[CallReport, AudioMetrics]:
     if confirmed is not True:
-        return simulate_outbound_call(preview, False), AudioMetrics(0, 0, 0.0, 0.0, 0, 0.0)
-    return _run_audio(partial(simulate_outbound_call, preview, True), destination, speech, whisper)
+        destination = None
+    return _run_audio(preview, destination, confirmed, speech, whisper)

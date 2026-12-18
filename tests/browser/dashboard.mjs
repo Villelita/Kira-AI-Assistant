@@ -22,6 +22,7 @@ from os import environ
 from pathlib import Path
 from sys import argv
 from time import sleep
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from src.assistant.chat import Completion, GenerationCancelled, InferenceError
@@ -33,6 +34,7 @@ from src.assistant.image_ocr import LocalImageOcr
 from src.assistant.image_vision import LocalImageVision
 from src.assistant.knowledge import KnowledgeIndex
 from src.assistant.llama import LocalLlamaCompletion
+from src.assistant.simulated_call_audio import render_call_audio
 from src.assistant.speech import LocalSpeech, SpeechError, _pcm_wav
 from src.assistant.voice import LocalWhisper, VoiceError, _audio_frames
 from src.assistant.web_read import WebReadError
@@ -163,6 +165,22 @@ def gmail_send_fixture(host, path, token, *, body=None):
     assert result == "Esta es la versión final <img src=x>."
     return 200, b'{"id":"simulated-sent-id","threadId":"synthetic-thread"}'
 
+def dashboard_call_audio(scenario, *, confirmed=False, **engines):
+    if environ.get("DASHBOARD_REAL_CALL_AUDIO"):
+        return render_call_audio(scenario, confirmed=confirmed)
+    transcript = []
+    def synthesize(text, language, *, speaker_id=0):
+        assert language == "es"
+        if speaker_id == 1:
+            transcript.append(text)
+        return _pcm_wav([0.04, -0.04] * 4000, 16000)
+    def recognize(recording, language):
+        assert language == "es" and len(_audio_frames(recording)) == 16000
+        return transcript[-1]
+    return render_call_audio(scenario, confirmed=confirmed,
+                             speech=SimpleNamespace(synthesize=synthesize),
+                             whisper=SimpleNamespace(ready=lambda: True, transcribe=recognize))
+
 with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"), \\
      patch("src.assistant.dashboard.authorize_calendar", return_value="synthetic-calendar"), \\
      patch.object(GoogleCalendar, "_get", calendar_fixture), \\
@@ -175,6 +193,7 @@ with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"),
      patch("src.assistant.dashboard.LocalImageOcr") as image_ocr, \\
      patch.object(LocalImageVision, "answer", answer_image), \\
      patch("src.assistant.web_read._download", side_effect=public_page), \\
+     patch("src.assistant.dashboard_calls.render_call_audio", side_effect=dashboard_call_audio), \\
      patch("src.assistant.dashboard.diagnose", side_effect=diagnose_fixture):
     inbox.return_value.list_recent.return_value = [
         InboxEntry("test-message", "sender@example.invalid", subject, datetime(2026, 12, 8, tzinfo=UTC)),
@@ -213,7 +232,7 @@ async function until(check, description, timeout = 8000) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-test("local dashboard voice, Chat, tools, calendar exports, reminders, images, Tasks and supervised Gmail replies", { timeout: 235000 }, async (context) => {
+test("local dashboard voice, Chat, tools, calendar exports, reminders, images, Tasks, Gmail and simulated calls", { timeout: 235000 }, async (context) => {
   const browser = process.env.DASHBOARD_BROWSER || [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -1100,6 +1119,81 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
     assert.equal(await evaluate("state.view"), "chat");
     await until(() => evaluate("!state.chatRun"), "completed imported text reply");
   }
+
+  const selectCall = (field, value) => evaluate(`(() => {
+    const select = document.getElementById(${JSON.stringify(`call-${field}`)});
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change'));
+  })()`);
+  const callCount = (path) => requests.filter((value) => value === `/api/calls/${path}`).length;
+  const providerRequests = () => requests.filter((path) => /^\/api\/(calendar|gmail)\//.test(path)).length;
+  const beforeCalls = providerRequests();
+  await click("tab-calls");
+  assert.equal(await content("tab-calls"), "Llamadas");
+  assert.deepEqual(await evaluate("Array.from(document.querySelector('#call-scenario').options, option => option.value)"),
+    ["granted", "declined", "withdrawn", "unauthorized", "disconnected", "duplicates", "no-consent"]);
+  const inboundStarted = performance.now();
+  await click("call-start");
+  await until(async () => (await content("call-result-title")) === "Simulación completada", "inbound simulated call", 70000);
+  await until(() => evaluate("document.querySelector('#call-player').readyState >= 1"), "decoded inbound WAV");
+  context.diagnostic(`Inbound call to browser audio: ${(performance.now() - inboundStarted).toFixed(0)} ms.`);
+  assert.match(await content("call-transcript"), /Irene enviará el material del taller mañana/);
+  assert.match(await content("call-tasks"), /Irene · mañana/);
+  assert.equal(await evaluate("document.querySelector('#call-player').paused"), true);
+  const playback = await send("Runtime.evaluate", { expression: "document.querySelector('#call-player').play().then(() => true)",
+    awaitPromise: true, returnByValue: true, userGesture: true });
+  assert.equal(playback.result.value, true);
+  await click("tab-home");
+  assert.equal(await evaluate("document.querySelector('#call-player').paused"), true);
+  await click("tab-calls");
+
+  await selectCall("direction", "outbound");
+  await click("call-start");
+  await until(() => evaluate("document.querySelector('#call-confirm-dialog').open"), "outbound call preview");
+  assert.match(await content("call-preview-contact"), /Irene/);
+  assert.match(await content("call-preview-purpose"), /material del taller/);
+  assert.equal(await evaluate("document.activeElement.id"), "call-cancel");
+  assert.equal(callCount("outbound/confirm"), 0);
+  await click("call-cancel");
+  await until(async () => (await content("call-notice")).includes("antes de marcar"), "cancelled outbound call");
+  assert.equal(callCount("outbound/cancel"), 1);
+  assert.equal(callCount("outbound/confirm"), 0);
+
+  await click("call-start");
+  await until(() => evaluate("document.querySelector('#call-confirm-dialog').open"), "new outbound preview");
+  const outgoingStarted = performance.now();
+  await evaluate(`(() => {
+    const confirm = document.querySelector('#call-confirm');
+    confirm.click();
+    confirm.click();
+  })()`);
+  await until(() => evaluate("!document.querySelector('#call-confirm-dialog').open && !document.querySelector('#call-result').hidden"),
+    "confirmed outbound call", 70000);
+  await until(() => evaluate("document.querySelector('#call-player').readyState >= 1"), "decoded outbound WAV");
+  context.diagnostic(`Outbound confirm to browser audio: ${(performance.now() - outgoingStarted).toFixed(0)} ms.`);
+  assert.equal(callCount("outbound/confirm"), 1);
+  assert.match(await content("call-transcript"), /Irene confirmará el envío mañana/);
+  assert.equal(await evaluate("state.calls.result.audit.filter(item => item.event === 'dial').length"), 1);
+  assert.equal(await evaluate("document.querySelector('#call-player').paused"), true);
+  for (const width of [390, 320]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `Calls overflows at ${width}px`);
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+
+  await click("language");
+  assert.equal(await content("tab-calls"), "Calls");
+  assert.equal(await content("call-result-title"), "Simulation completed");
+  await selectCall("scenario", "no-answer");
+  await click("call-start");
+  await until(() => evaluate("document.querySelector('#call-confirm-dialog').open"), "no-answer preview");
+  await click("call-confirm");
+  await until(async () => (await content("call-result-title")) === "No answer", "outbound no-answer outcome");
+  assert.equal(await evaluate("document.querySelector('#call-player').hidden"), true);
+  assert.equal(await evaluate("document.querySelector('#call-transcript-panel').hidden"), true);
+  assert.equal(await evaluate("state.calls.result.audio.transcription_calls"), 0);
+  assert.equal(providerRequests(), beforeCalls);
+  await click("language");
 
   await click("tab-home");
   assert.ok(!requests.includes("/api/diagnostics"));
