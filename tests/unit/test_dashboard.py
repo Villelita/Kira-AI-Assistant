@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
@@ -140,6 +141,72 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIsNone(body["wav"])
         self.assertEqual(body["transcript"], [])
+
+    def test_call_task_save_requires_current_review_and_explicit_confirmation(self):
+        path = "/api/calls/tasks/save"
+        metrics = AudioMetrics(0, 0, 0, 0, 0, 0)
+        with patch("src.assistant.dashboard_calls.render_call_audio", side_effect=[
+            RenderedCall(simulate_call("granted"), metrics), RenderedCall(simulate_call("withdrawn"), metrics),
+        ]):
+            status, body = self.post("/api/calls/inbound", {"scenario": "granted"})
+            self.assertEqual(status, 200)
+            self.assertEqual(body["suggestions"][0]["title"], "enviará el material del taller · Irene · mañana")
+            approval = {"review": body["task_review"], "index": 0, "confirmed": True}
+            self.assertEqual(self.request(path, method="POST", data=approval, authenticated=False)[0], 401)
+            with patch.object(self.server, "session_key", "a-different-session"):
+                self.assertEqual(self.post(path, approval), (409, {"error": "callTaskReviewExpired"}))
+            self.assertEqual(self.post(path, {**approval, "confirmed": False}), (400, {"error": "callTaskConfirmation"}))
+            self.assertEqual(self.post(path, {**approval, "confirmed": 1})[0], 400)
+            self.assertEqual(self.post(path, {**approval, "title": "client override"})[0], 400)
+            self.assertEqual(self.post(path, {**approval, "index": True}), (400, {"error": "callTaskMissing"}))
+            self.assertEqual(self.post(path, {**approval, "index": 4})[0], 400)
+            _, withdrawn = self.post("/api/calls/inbound", {"scenario": "withdrawn"})
+            self.assertNotIn("task_review", withdrawn)
+            self.assertEqual(self.post(path, approval), (409, {"error": "callTaskReviewExpired"}))
+        self.assertFalse(self.database.exists())
+
+    def test_call_task_save_deduplicates_concurrent_and_repeated_simulations(self):
+        path = "/api/calls/tasks/save"
+        metrics = AudioMetrics(0, 0, 0, 0, 0, 0)
+        report = simulate_call("granted")
+        duplicate = replace(report, suggestions=(replace(report.suggestions[0], action="ENVIARÁ el material del taller!",
+                                                        owner="irene", deadline="Mañana."),))
+        with patch("src.assistant.dashboard_calls.render_call_audio", side_effect=[
+            RenderedCall(report, metrics), RenderedCall(duplicate, metrics),
+        ]):
+            _, first = self.post("/api/calls/inbound", {"scenario": "granted"})
+            approval = {"review": first["task_review"], "index": 0, "confirmed": True}
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                replies = list(workers.map(lambda _: self.post(path, approval), range(2)))
+            self.assertEqual([status for status, _ in replies], [200, 200])
+            self.assertCountEqual([body["created"] for _, body in replies], [True, False])
+            task_id = replies[0][1]["task_id"]
+            self.assertEqual(replies[1][1]["task_id"], task_id)
+
+            self.server.panel = Dashboard(self.database, self.credentials)
+            self.assertEqual(self.post(path, approval)[0], 409)
+            _, repeated = self.post("/api/calls/inbound", {"scenario": "duplicates"})
+            self.assertEqual(self.post(path, {**approval, "review": repeated["task_review"]}),
+                             (200, {"created": False, "task_id": task_id}))
+        with TaskStore.open(self.database) as store:
+            tasks = store.list_tasks(include_completed=True)
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0].title, "enviará el material del taller · Irene · mañana")
+        self.assertIsNone(tasks[0].due_at)
+        self.assertIsNone(tasks[0].reminder_id)
+
+    def test_call_task_save_distinguishes_different_suggested_deadlines(self):
+        report = simulate_call("granted")
+        other = replace(report.suggestions[0], deadline="el jueves")
+        result = RenderedCall(replace(report, suggestions=(*report.suggestions, other)), AudioMetrics(0, 0, 0, 0, 0, 0))
+        with patch("src.assistant.dashboard_calls.render_call_audio", return_value=result):
+            _, body = self.post("/api/calls/inbound", {"scenario": "granted"})
+        for index in (0, 1):
+            status, result = self.post("/api/calls/tasks/save", {"review": body["task_review"], "index": index, "confirmed": True})
+            self.assertEqual(status, 200)
+            self.assertTrue(result["created"])
+        with TaskStore.open(self.database) as store:
+            self.assertEqual(len(store.list_tasks()), 2)
 
     def test_web_summary_requires_a_local_session_and_only_accepts_the_url(self):
         path = "/api/chat/web"

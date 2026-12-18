@@ -191,6 +191,8 @@ form button { justify-self: start; margin-top: 4px; }
 .call-result audio { width: 100%; }
 .call-result ol, .call-result ul { margin: 5px 0 0; padding-inline-start: 22px; }
 .call-result summary { cursor: pointer; }
+.call-task-item .button { display: block; margin-top: 6px; }
+.call-task-item + .call-task-item { margin-top: 10px; }
 .call-preview dt { color: var(--muted); margin-top: 8px; }
 .call-preview dd { margin-inline-start: 0; overflow-wrap: anywhere; }
 #chat-web-help { margin-top: 5px; font-size: .85rem; }

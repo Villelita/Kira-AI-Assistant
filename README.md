@@ -337,6 +337,8 @@ The [Transformer experiment report](research/experiments/TINY_TRANSFORMER.md) in
 
 Open the **Calls** tab (**Llamadas**), select a direction and scenario, and start the simulation. For an outbound call, review the fictitious contact and purpose and then select **Confirm simulated dial**. The panel shows the result and offers playback of Kira's voice and any released synthetic caller audio. Completed calls with consent show the transcript, summary, and task suggestions. This workflow has no provider connection. [Dashboard workflow and evaluation](docs/DASHBOARD_CALLS_EVALUATION.md)
 
+Select **Save to Tasks** (**Guardar en Tareas**) on a suggestion to review its title and source excerpt before saving. A confirmed suggestion remains one task across repeated saves and simulations that produce the same action, owner, and deadline. The title preserves the scripted deadline as text. The workflow does not schedule a reminder. [Confirmed call task saves](docs/DASHBOARD_CALLS_EVALUATION.md#confirmed-task-saves)
+
 ## Simulate an inbound call
 
 Run a synthetic scenario from the repository root. The terminal shows the call events, the AI disclosure, and, for a completed call with consent, transcript excerpts and task suggestions for review.

@@ -8,9 +8,19 @@ The dashboard uses the existing scripted call state machine, Kira's local Supert
 
 ## Verification
 
-The Python test run passed 288 application tests and 27 research tests. The route tests verify the local session and origin, allowlisted request shapes, unchanged outbound preview, review expiry and cancellation, concurrent confirmation, shared engine contention, and recovery after an audio error. Both Edge variants passed, one with bounded fixture audio and one with the installed call audio engines.
+The initial dashboard run passed 288 application tests and 27 research tests. The route tests verify the local session and origin, allowlisted request shapes, unchanged outbound preview, review expiry and cancellation, concurrent confirmation, shared engine contention, and recovery after an audio error. Both Edge variants passed, one with bounded fixture audio and one with the installed call audio engines.
 
 The isolated Edge run used the installed Supertonic and Whisper engines for the call scenarios. In this run, the inbound clip was available after 13.30 seconds and the outbound clip after 13.96 seconds from its confirmation. Both clips decoded in the browser and showed the expected Spanish source-linked task. Playback started only after a user gesture in the browser test. Leaving the tab paused it. The test also verified cancellation without a dial, one dial after a double-click, no audio on a no-answer result, both UI languages, and layout at 320 and 390 pixels. The call workflow issued no Gmail or Calendar requests. Physical speaker output and real provider behavior were outside this test.
+
+## Confirmed task saves
+
+**Save to Tasks** opens the shared task confirmation with the title and source excerpt. Confirming submits the current review and selected suggestion. The task title preserves the owner and stated deadline. A scripted deadline stays as text and does not set a calendar deadline or schedule a reminder.
+
+The local task database stores one source fingerprint per normalized simulated commitment. The action, owner, and deadline determine the fingerprint after Unicode normalization, case folding, and removal of punctuation and extra whitespace. Repeated requests and separate simulations that produce the same normalized commitment return the same task ID, including after restarting the dashboard. A different stated deadline can produce another task. This receipt applies to call suggestions and does not compare them semantically against manually created or Gmail tasks.
+
+The Python regression passed 291 application tests and 27 research tests. The task save checks cover missing confirmation, a different session, invalid selection, stale and withdrawn results, concurrent submissions, restart, and distinct deadlines. An initial native-audio run transcribed a scripted verb incorrectly. The UI only offers saving when the extractor produces a suggestion. The fixture run checks repeatable deduplication independently of recognition variation.
+
+In Edge with bounded fixture audio, closing the confirmation caused no save, two clicks on the confirm button sent one request, and replaying the same commitment left the Tasks count unchanged. One confirmed save updated the Tasks count in 62 ms.
 
 ## Reproduce
 

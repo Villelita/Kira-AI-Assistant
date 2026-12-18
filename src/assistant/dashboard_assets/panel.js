@@ -178,6 +178,9 @@ const strings = {
     callReviewExpired: "La confirmación venció o ya se usó. Revisa la llamada otra vez.",
     callEngineBusy: "El motor local está ocupado. Espera a que termine y vuelve a intentarlo.",
     callAudioFailed: "Kira no pudo generar o transcribir el audio local. Comprueba los motores en Resumen.",
+    callTaskSave: "Guardar en Tareas", callTaskConfirmation: "Confirma el guardado desde la vista previa.",
+    callTaskReviewExpired: "La sugerencia ya no está disponible. Vuelve a simular la llamada.",
+    callTaskMissing: "Elige una sugerencia de la llamada.", callTextDeadline: "El plazo del guion se guardará como texto.",
     calendarConnect: "Conectar Google Calendar", calendarAgenda: "Agenda",
     calendarToday: "Hoy", calendarWeek: "Esta semana", calendarAllDay: "Todo el día",
     calendarStart: "Conecta Google Calendar para ver tu agenda.",
@@ -373,6 +376,9 @@ const strings = {
     callReviewExpired: "This confirmation expired or was already used. Review the call again.",
     callEngineBusy: "The local engine is busy. Wait for it to finish and try again.",
     callAudioFailed: "Kira could not generate or transcribe local audio. Check the engines in Overview.",
+    callTaskSave: "Save to Tasks", callTaskConfirmation: "Confirm the save from the preview.",
+    callTaskReviewExpired: "This suggestion is no longer available. Run the call again.",
+    callTaskMissing: "Choose a suggestion from the call.", callTextDeadline: "The scripted deadline will be saved as text.",
     calendarConnect: "Connect Google Calendar", calendarAgenda: "Agenda",
     calendarToday: "Today", calendarWeek: "This week", calendarAllDay: "All day",
     calendarStart: "Connect Google Calendar to see your agenda.",
@@ -1812,7 +1818,7 @@ function renderReview() {
       element("blockquote", "excerpt", `${translate("line", item.line)} · ${item.evidence}`));
     const save = element("button", "button", translate("save"));
     save.type = "button";
-    save.addEventListener("click", () => openConfirmation(index));
+    save.addEventListener("click", () => openConfirmation("gmail", review.review, index, item));
     suggestion.append(save);
     card.append(suggestion);
   });
@@ -1840,6 +1846,21 @@ function renderCallScenarios() {
   if (Object.hasOwn(scenarios, value)) select.value = value;
 }
 
+function renderCallTaskSuggestions() {
+  const report = state.calls.result;
+  const suggestions = report?.suggestions ?? [];
+  byId("call-tasks-panel").hidden = !suggestions.length;
+  byId("call-tasks").replaceChildren(...suggestions.map((item, index) => {
+    const row = element("li", "call-task-item");
+    row.append(element("span", null, `L${item.line} · ${item.title}`));
+    const save = element("button", "button", translate("callTaskSave"));
+    save.type = "button";
+    save.addEventListener("click", () => openConfirmation("calls", report.task_review, index, item));
+    row.append(save);
+    return row;
+  }));
+}
+
 function setCallResult(response = null) {
   const player = byId("call-player");
   if (state.calls.audioUrl) {
@@ -1862,13 +1883,12 @@ function setCallResult(response = null) {
   const sections = {
     transcript: report.transcript ?? [],
     summary: (report.summary ?? []).map(({ line, text }) => `L${line} · ${text}`),
-    tasks: (report.suggestions ?? []).map(({ line, action, owner, deadline }) =>
-      [`L${line}`, action, owner, deadline].filter(Boolean).join(" · ")),
   };
   for (const [name, entries] of Object.entries(sections)) {
     byId(`call-${name}-panel`).hidden = !entries.length;
     byId(`call-${name}`).replaceChildren(...entries.map((entry) => element("li", null, entry)));
   }
+  renderCallTaskSuggestions();
   renderCallControls();
 }
 
@@ -2200,9 +2220,9 @@ gmailReplyDialog.addEventListener("close", () => {
   byId("open-gmail-reply")?.focus();
 });
 
-function openConfirmation(index) {
-  if (!state.review || state.saving) return;
-  state.confirmation = { review: state.review.review, index, item: state.review.suggestions[index] };
+function openConfirmation(source, review, index, item) {
+  if (!review || !item || state.saving || dialog.open) return;
+  state.confirmation = { source, review, index, item };
   notice("confirm-notice", null);
   renderConfirmation();
   dialog.showModal();
@@ -2210,21 +2230,27 @@ function openConfirmation(index) {
 
 function renderConfirmation() {
   if (!state.confirmation) return;
-  byId("confirm-task").textContent = state.confirmation.item.title;
-  byId("confirm-date").textContent = deadlineLabel(state.confirmation.item);
+  const { source, item } = state.confirmation;
+  const fromCall = source === "calls";
+  byId("confirm-task").textContent = item.title;
+  byId("confirm-date").textContent = fromCall && item.deadline ? translate("callTextDeadline") : deadlineLabel(item);
+  const evidence = byId("confirm-evidence");
+  evidence.hidden = !fromCall;
+  evidence.textContent = fromCall ? `L${item.line} · ${item.evidence}` : "";
   byId("confirm-save").disabled = state.saving;
   byId("cancel-save").disabled = state.saving;
 }
 
 byId("confirm-save").addEventListener("click", async () => {
   if (state.saving || !state.confirmation) return;
-  const { review, index } = state.confirmation;
+  const { source, review, index } = state.confirmation;
+  const fromCall = source === "calls";
   state.saving = true;
   renderConfirmation();
   try {
-    const result = await request("/api/gmail/save", { review, index, confirmed: true });
+    const result = await request(fromCall ? "/api/calls/tasks/save" : "/api/gmail/save", { review, index, confirmed: true });
     dialog.close();
-    notice("gmail-notice", result.created ? "saved" : "alreadySaved");
+    notice(fromCall ? "call-notice" : "gmail-notice", result.created ? "saved" : "alreadySaved");
     await loadTasks();
   } catch (error) {
     notice("confirm-notice", error.message, true);
@@ -2266,6 +2292,7 @@ function renderLanguage() {
   renderAppointment();
   renderCallScenarios();
   renderCallControls();
+  renderCallTaskSuggestions();
 }
 
 byId("language").addEventListener("click", () => {
