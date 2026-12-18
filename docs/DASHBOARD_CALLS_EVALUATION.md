@@ -22,6 +22,8 @@ The Python regression passed 291 application tests and 27 research tests. The ta
 
 In Edge with bounded fixture audio, closing the confirmation caused no save, two clicks on the confirm button sent one request, and replaying the same commitment left the Tasks count unchanged. One confirmed save updated the Tasks count in 62 ms.
 
+A subsequent Edge run with the installed local speech engines generated a suggestion, saved it to the temporary Tasks database, and returned the existing task when confirmed again. In that run, confirmation to an updated Tasks count took 57 ms. Both browser variants passed.
+
 ## Reproduce
 
 Run this from the project root with the existing local audio assets available for the second case. The Edge test creates an isolated browser profile and uses synthetic fixtures for all calls.
