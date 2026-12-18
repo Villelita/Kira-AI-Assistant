@@ -252,6 +252,7 @@ test("local dashboard voice, Chat, tools, calendar exports, reminders, images, T
     assert.match(windowTitle || "", /^Kira-OCR-Window-[a-f0-9]{32}$/, "Select the dedicated Notepad fixture window.");
   }
   const realDiagnostics = Boolean(process.env.DASHBOARD_REAL_DIAGNOSTICS);
+  const realCallAudio = Boolean(process.env.DASHBOARD_REAL_CALL_AUDIO);
   const captureTitle = `Kira synthetic notice ${process.pid}`;
   const directory = await mkdtemp(join(tmpdir(), "assistant-dashboard-test-"));
   const profile = join(directory, "profile");
@@ -1137,8 +1138,11 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   await until(async () => (await content("call-result-title")) === "Simulación completada", "inbound simulated call", 70000);
   await until(() => evaluate("document.querySelector('#call-player').readyState >= 1"), "decoded inbound WAV");
   context.diagnostic(`Inbound call to browser audio: ${(performance.now() - inboundStarted).toFixed(0)} ms.`);
-  assert.match(await content("call-transcript"), /Irene enviará el material del taller mañana/);
-  assert.match(await content("call-tasks"), /Irene · mañana/);
+  assert.equal(await evaluate("state.calls.result.audio.transcription_calls"), 2);
+  if (!realCallAudio) {
+    assert.match(await content("call-transcript"), /Irene enviará el material del taller mañana/);
+    assert.match(await content("call-tasks"), /Irene · mañana/);
+  }
   assert.equal(await evaluate("document.querySelector('#call-player').paused"), true);
   const playback = await send("Runtime.evaluate", { expression: "document.querySelector('#call-player').play().then(() => true)",
     awaitPromise: true, returnByValue: true, userGesture: true });
@@ -1146,6 +1150,58 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   await click("tab-home");
   assert.equal(await evaluate("document.querySelector('#call-player').paused"), true);
   await click("tab-calls");
+
+  async function verifyCallTaskSave() {
+    const item = await evaluate("state.calls.result.suggestions[0] ?? null");
+    if (!item) {
+      assert.ok(realCallAudio);
+      assert.equal(await evaluate("document.querySelector('#call-tasks-panel').hidden"), true);
+      context.diagnostic("Local recognition produced no extractable commitment for this call.");
+      return false;
+    }
+    const beforeCallTasks = Number(await content("count-open"));
+    const firstCallReview = await evaluate("state.calls.result.task_review");
+    const openCallTaskSave = () => evaluate("document.querySelector('#call-tasks button').click()");
+    assert.equal(await evaluate("document.querySelector('#call-tasks button').textContent"), "Guardar en Tareas");
+    await openCallTaskSave();
+    assert.equal(await evaluate("document.querySelector('#save-dialog').open"), true);
+    assert.equal(await content("confirm-task"), item.title);
+    assert.equal(await content("confirm-evidence"), `L${item.line} · ${item.evidence}`);
+    if (item.deadline) assert.match(await content("confirm-date"), /como texto/);
+    assert.equal(callCount("tasks/save"), 0);
+    await click("cancel-save");
+    await until(() => evaluate("!state.confirmation"), "cancelled call-task confirmation");
+    assert.equal(callCount("tasks/save"), 0);
+    assert.equal(Number(await content("count-open")), beforeCallTasks);
+
+    await openCallTaskSave();
+    const taskSaveStarted = performance.now();
+    await evaluate(`(() => {
+      const save = document.querySelector('#confirm-save');
+      save.click();
+      save.click();
+    })()`);
+    await until(async () => Number(await content("count-open")) === beforeCallTasks + 1, "saved task from simulated call");
+    context.diagnostic(`Call task confirmation to updated task count: ${(performance.now() - taskSaveStarted).toFixed(0)} ms.`);
+    assert.equal(callCount("tasks/save"), 1);
+    assert.equal(await content("call-notice"), "Tarea guardada.");
+    await click("tab-tasks");
+    assert.ok((await content("tasks-list")).includes(item.title));
+    await click("tab-calls");
+    if (!realCallAudio) {
+      await selectCall("scenario", "duplicates");
+      await click("call-start");
+      await until(() => evaluate(`Boolean(state.calls.result?.task_review && state.calls.result.task_review !== ${JSON.stringify(firstCallReview)})`),
+        "new review of the same simulated commitment");
+    }
+    await openCallTaskSave();
+    await click("confirm-save");
+    await until(async () => (await content("call-notice")) === "Esta tarea ya estaba guardada.", "duplicate call task detected");
+    assert.equal(callCount("tasks/save"), 2);
+    assert.equal(Number(await content("count-open")), beforeCallTasks + 1);
+    return true;
+  }
+  const savedInboundSuggestion = await verifyCallTaskSave();
 
   await selectCall("direction", "outbound");
   await click("call-start");
@@ -1172,9 +1228,11 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   await until(() => evaluate("document.querySelector('#call-player').readyState >= 1"), "decoded outbound WAV");
   context.diagnostic(`Outbound confirm to browser audio: ${(performance.now() - outgoingStarted).toFixed(0)} ms.`);
   assert.equal(callCount("outbound/confirm"), 1);
-  assert.match(await content("call-transcript"), /Irene confirmará el envío mañana/);
+  assert.equal(await evaluate("state.calls.result.audio.transcription_calls"), 2);
+  if (!realCallAudio) assert.match(await content("call-transcript"), /Irene confirmará el envío mañana/);
   assert.equal(await evaluate("state.calls.result.audit.filter(item => item.event === 'dial').length"), 1);
   assert.equal(await evaluate("document.querySelector('#call-player').paused"), true);
+  if (realCallAudio && !savedInboundSuggestion) await verifyCallTaskSave();
   for (const width of [390, 320]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `Calls overflows at ${width}px`);
@@ -1184,6 +1242,7 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   await click("language");
   assert.equal(await content("tab-calls"), "Calls");
   assert.equal(await content("call-result-title"), "Simulation completed");
+  if (!realCallAudio) assert.equal(await evaluate("document.querySelector('#call-tasks button').textContent"), "Save to Tasks");
   await selectCall("scenario", "no-answer");
   await click("call-start");
   await until(() => evaluate("document.querySelector('#call-confirm-dialog').open"), "no-answer preview");

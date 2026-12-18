@@ -159,7 +159,7 @@ class Dashboard:
         self.image_vision = LocalImageVision(self.image_ocr)
         self.reminder_actions = ReminderActions(database)
         self._inference_lock = Lock()
-        self.calls = DashboardCalls(self.speech, self.voice, self._inference_lock)
+        self.calls = DashboardCalls(self.speech, self.voice, self._inference_lock, database)
         self.live_voice = LiveVoice(self.transcribe)
         self._chat_lock = Lock()
         self._active_chat: tuple[str, Event] | None = None
@@ -748,6 +748,7 @@ class _DashboardRequest(BaseHTTPRequestHandler):
             call_action = {
                 "/api/calls/outbound/preview": panel.calls.preview, "/api/calls/outbound/confirm": panel.calls.confirm,
                 "/api/calls/outbound/cancel": panel.calls.cancel,
+                "/api/calls/inbound": panel.calls.inbound, "/api/calls/tasks/save": panel.calls.save_task,
             }.get(self.path)
             if call_action is not None:
                 self._json(HTTPStatus.OK, call_action(self._read_json(), self.server.session_key))
@@ -805,7 +806,6 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 "/api/diagnostics": panel.test_engines,
                 "/api/chat/web": panel.read_web_link,
                 "/api/chat/documents": panel.search_documents,
-                "/api/calls/inbound": panel.calls.inbound,
                 "/api/tasks/add": panel.add_task, "/api/tasks/complete": panel.complete_task,
                 "/api/calendar/connect": panel.connect_calendar, "/api/calendar/disconnect": panel.disconnect_calendar,
                 "/api/calendar/events": panel.calendar_events,
