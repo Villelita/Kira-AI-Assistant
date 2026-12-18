@@ -25,6 +25,7 @@ from urllib.parse import unquote
 from .calendar import CalendarError, CalendarWindow, GoogleCalendar, authorize_calendar
 from .chat import ContextBudgetExceeded, GenerationCancelled, InferenceError, InferenceUnavailable, Turn, respond
 from .commitments import Candidate, MAX_CANDIDATES, extract_mail_commitments
+from .dashboard_calls import DashboardCallError, DashboardCalls
 from .diagnostics import diagnose
 from .gmail import GMAIL_READ_SCOPE, MAX_INBOX_RESULTS, GmailError, GmailInbox, authorize_gmail
 from .gmail_send import GmailReply, GmailSendError, GmailSender, GmailSendReceipts, authorize_sender, reply_body
@@ -73,7 +74,7 @@ _VOICE_RUN_HEADER = "X-Assistant-Voice-Run"
 _IMAGE_LANGUAGE_HEADER = "X-Assistant-Image-Language"
 _IMAGE_RUN_HEADER = "X-Assistant-Image-Run"
 _IMAGE_QUESTION_HEADER = "X-Assistant-Image-Question"
-_CONTENT_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src blob:; "
+_CONTENT_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src blob:; media-src blob:; "
                    "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 
 
@@ -158,6 +159,7 @@ class Dashboard:
         self.image_vision = LocalImageVision(self.image_ocr)
         self.reminder_actions = ReminderActions(database)
         self._inference_lock = Lock()
+        self.calls = DashboardCalls(self.speech, self.voice, self._inference_lock)
         self.live_voice = LiveVoice(self.transcribe)
         self._chat_lock = Lock()
         self._active_chat: tuple[str, Event] | None = None
@@ -743,6 +745,13 @@ class _DashboardRequest(BaseHTTPRequestHandler):
             if reminder_action is not None:
                 self._json(HTTPStatus.OK, reminder_action(self._read_json(), self.server.session_key))
                 return
+            call_action = {
+                "/api/calls/outbound/preview": panel.calls.preview, "/api/calls/outbound/confirm": panel.calls.confirm,
+                "/api/calls/outbound/cancel": panel.calls.cancel,
+            }.get(self.path)
+            if call_action is not None:
+                self._json(HTTPStatus.OK, call_action(self._read_json(), self.server.session_key))
+                return
             if self.path == "/api/image/ocr":
                 languages = self.headers.get_all(_IMAGE_LANGUAGE_HEADER) or []
                 mime = self.headers.get_content_type()
@@ -796,6 +805,7 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 "/api/diagnostics": panel.test_engines,
                 "/api/chat/web": panel.read_web_link,
                 "/api/chat/documents": panel.search_documents,
+                "/api/calls/inbound": panel.calls.inbound,
                 "/api/tasks/add": panel.add_task, "/api/tasks/complete": panel.complete_task,
                 "/api/calendar/connect": panel.connect_calendar, "/api/calendar/disconnect": panel.disconnect_calendar,
                 "/api/calendar/events": panel.calendar_events,
@@ -815,6 +825,8 @@ class _DashboardRequest(BaseHTTPRequestHandler):
                 self._dispatch()
             except PanelError as error:
                 self._json(error.status, {"error": error.code})
+            except DashboardCallError as error:
+                self._json(error.status, {"error": str(error)})
             except VoiceError as error:
                 code = str(error)
                 status = {

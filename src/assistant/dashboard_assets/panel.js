@@ -165,6 +165,19 @@ const strings = {
     gmailSendUnknown: "No se pudo confirmar el envío. Revisa Enviados en Gmail antes de volver a responder a este correo.",
     gmailSendAlready: "Gmail ya aceptó esta misma respuesta. Puedes buscarla en Enviados.",
     calendarTab: "Calendario", calendarHelp: "Calendario principal · Solo lectura",
+    callTab: "Llamadas", callHelp: "Prueba llamadas locales con contactos ficticios y la voz de Kira.",
+    callDirection: "Dirección", callInbound: "Entrante", callOutbound: "Saliente", callScenario: "Escenario",
+    callStart: "Simular entrante", callReviewTitle: "Revisar llamada saliente", callContact: "Contacto", callPurpose: "Motivo",
+    callCancel: "Cancelar", callConfirm: "Confirmar marcado simulado", callPreparing: "Preparando audio y transcripción local…",
+    callPlayback: "Audio de la llamada simulada", callTranscript: "Transcripción", callSummary: "Resumen", callTasks: "Tareas sugeridas",
+    callGranted: "Consentimiento otorgado", callDeclined: "Consentimiento rechazado", callWithdrawn: "Consentimiento retirado",
+    callUnauthorized: "Contacto no autorizado", callDisconnected: "Llamada interrumpida", callDuplicates: "Eventos duplicados",
+    callNoConsent: "Sin consentimiento", callAnswered: "Contesta y acepta", callNoAnswer: "No contesta",
+    callCompleted: "Simulación completada", callCancelled: "Se canceló antes de marcar.",
+    callInvalid: "Elige un escenario de prueba válido.", callConfirmation: "Confirma el marcado desde la vista previa.",
+    callReviewExpired: "La confirmación venció o ya se usó. Revisa la llamada otra vez.",
+    callEngineBusy: "El motor local está ocupado. Espera a que termine y vuelve a intentarlo.",
+    callAudioFailed: "Kira no pudo generar o transcribir el audio local. Comprueba los motores en Resumen.",
     calendarConnect: "Conectar Google Calendar", calendarAgenda: "Agenda",
     calendarToday: "Hoy", calendarWeek: "Esta semana", calendarAllDay: "Todo el día",
     calendarStart: "Conecta Google Calendar para ver tu agenda.",
@@ -347,6 +360,19 @@ const strings = {
     gmailSendUnknown: "The send could not be confirmed. Check Sent in Gmail before replying to this email again.",
     gmailSendAlready: "Gmail already accepted this exact reply. Look for it in Sent.",
     calendarTab: "Calendar", calendarHelp: "Primary calendar · Read only",
+    callTab: "Calls", callHelp: "Try local calls with fictitious contacts and Kira's voice.",
+    callDirection: "Direction", callInbound: "Inbound", callOutbound: "Outbound", callScenario: "Scenario",
+    callStart: "Simulate inbound call", callReviewTitle: "Review outbound call", callContact: "Contact", callPurpose: "Purpose",
+    callCancel: "Cancel", callConfirm: "Confirm simulated dial", callPreparing: "Preparing local audio and transcription…",
+    callPlayback: "Simulated call audio", callTranscript: "Transcript", callSummary: "Summary", callTasks: "Suggested tasks",
+    callGranted: "Consent granted", callDeclined: "Consent declined", callWithdrawn: "Consent withdrawn",
+    callUnauthorized: "Unauthorized contact", callDisconnected: "Call interrupted", callDuplicates: "Duplicate events",
+    callNoConsent: "No consent", callAnswered: "Answers and grants consent", callNoAnswer: "No answer",
+    callCompleted: "Simulation completed", callCancelled: "Canceled before dialing.",
+    callInvalid: "Choose a valid test scenario.", callConfirmation: "Confirm the dial from the preview.",
+    callReviewExpired: "This confirmation expired or was already used. Review the call again.",
+    callEngineBusy: "The local engine is busy. Wait for it to finish and try again.",
+    callAudioFailed: "Kira could not generate or transcribe local audio. Check the engines in Overview.",
     calendarConnect: "Connect Google Calendar", calendarAgenda: "Agenda",
     calendarToday: "Today", calendarWeek: "This week", calendarAllDay: "All day",
     calendarStart: "Connect Google Calendar to see your agenda.",
@@ -373,6 +399,16 @@ const tabs = [...document.querySelectorAll("[data-view]")];
 const dialog = byId("save-dialog");
 const reminderDialog = byId("reminder-dialog");
 const appointmentDialog = byId("appointment-dialog");
+const callDialog = byId("call-confirm-dialog");
+const callScenarios = {
+  inbound: { granted: "callGranted", declined: "callDeclined", withdrawn: "callWithdrawn", unauthorized: "callUnauthorized",
+    disconnected: "callDisconnected", duplicates: "callDuplicates", "no-consent": "callNoConsent" },
+  outbound: { answered: "callAnswered", "no-answer": "callNoAnswer", declined: "callDeclined" },
+};
+const callOutcomes = {
+  completed: "callCompleted", declined: "callDeclined", withdrawn: "callWithdrawn", unauthorized: "callUnauthorized",
+  disconnected: "callDisconnected", ended_without_consent: "callNoConsent", no_answer: "callNoAnswer",
+};
 const maxImageBytes = 5 * 1024 * 1024;
 const maxImageSide = 4096;
 const maxImagePixels = 12_000_000;
@@ -415,6 +451,7 @@ const state = {
   tasks: [], loadingTasks: true, taskError: null, taskBusy: false,
   gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null, gmailReply: null,
   calendar: { connected: false, busy: false, statusChecked: false, period: "today", window: null, events: [] },
+  calls: { busy: false, review: null, result: null, audioUrl: null },
   confirmation: null, saving: false, notices: {},
 };
 
@@ -439,6 +476,7 @@ function displayDate(value) {
 
 function renderNotices() {
   for (const id of ["session-notice", "task-notice", "gmail-notice", "calendar-notice", "confirm-notice", "gmail-reply-notice",
+    "call-notice", "call-confirm-notice",
     "reminder-status", "appointment-status"]) {
     const node = byId(id);
     const detail = state.notices[id];
@@ -502,6 +540,7 @@ function setView(view, focusTab = false) {
     cancelImageCapture();
     stopImageQuestion();
   }
+  if (view !== "calls" && state.view === "calls") byId("call-player").pause();
   state.view = view;
   for (const tab of tabs) {
     const selected = tab.dataset.view === view;
@@ -1779,6 +1818,142 @@ function renderReview() {
   });
 }
 
+function renderCallControls() {
+  const { busy, review, result } = state.calls;
+  byId("call-start").textContent = translate(byId("call-direction").value === "outbound" ? "callReviewTitle" : "callStart");
+  for (const id of ["call-start", "call-direction", "call-scenario", "call-confirm", "call-cancel"]) byId(id).disabled = busy;
+  byId("call-preview-contact").textContent = review?.contact ?? "";
+  byId("call-preview-purpose").textContent = review?.purpose ?? "";
+  byId("call-preview-scenario").textContent = review ? translate(callScenarios.outbound[review.scenario]) : "";
+  byId("call-result-title").textContent = result ? translate(callOutcomes[result.state] || "localError") : "";
+}
+
+function renderCallScenarios() {
+  const select = byId("call-scenario");
+  const value = select.value;
+  const scenarios = callScenarios[byId("call-direction").value];
+  select.replaceChildren(...Object.entries(scenarios).map(([key, label]) => {
+    const option = element("option", null, translate(label));
+    option.value = key;
+    return option;
+  }));
+  if (Object.hasOwn(scenarios, value)) select.value = value;
+}
+
+function setCallResult(response = null) {
+  const player = byId("call-player");
+  if (state.calls.audioUrl) {
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+    URL.revokeObjectURL(state.calls.audioUrl);
+    state.calls.audioUrl = null;
+  }
+  const { wav, ...report } = response ?? {};
+  if (wav) {
+    const bytes = Uint8Array.from(atob(wav), (character) => character.charCodeAt(0));
+    state.calls.audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+    player.src = state.calls.audioUrl;
+  }
+  player.hidden = !wav;
+  state.calls.result = response ? report : null;
+  byId("call-result").hidden = !response;
+  byId("call-transcript-panel").open = false;
+  const sections = {
+    transcript: report.transcript ?? [],
+    summary: (report.summary ?? []).map(({ line, text }) => `L${line} · ${text}`),
+    tasks: (report.suggestions ?? []).map(({ line, action, owner, deadline }) =>
+      [`L${line}`, action, owner, deadline].filter(Boolean).join(" · ")),
+  };
+  for (const [name, entries] of Object.entries(sections)) {
+    byId(`call-${name}-panel`).hidden = !entries.length;
+    byId(`call-${name}`).replaceChildren(...entries.map((entry) => element("li", null, entry)));
+  }
+  renderCallControls();
+}
+
+async function submitSimulatedCall(event) {
+  event.preventDefault();
+  const call = state.calls;
+  if (call.busy || call.review) return;
+  const outbound = byId("call-direction").value === "outbound";
+  const body = { scenario: byId("call-scenario").value };
+  call.busy = true;
+  notice("call-notice", outbound ? null : "callPreparing");
+  renderCallControls();
+  try {
+    if (outbound) {
+      call.review = await request("/api/calls/outbound/preview", body);
+      notice("call-confirm-notice", null);
+    } else {
+      setCallResult();
+      setCallResult(await request("/api/calls/inbound", body));
+      notice("call-notice", null);
+    }
+  } catch (error) {
+    notice("call-notice", error.message, true);
+  } finally {
+    call.busy = false;
+    renderCallControls();
+  }
+  if (call.review) {
+    if (state.view !== "calls") {
+      await cancelCallReview();
+      return;
+    }
+    callDialog.showModal();
+    byId("call-cancel").focus();
+  }
+}
+
+function closeCallReview() {
+  state.calls.review = null;
+  callDialog.close();
+  notice("call-confirm-notice", null);
+}
+
+async function cancelCallReview() {
+  const call = state.calls;
+  if (!call.review || call.busy) return;
+  call.busy = true;
+  renderCallControls();
+  try {
+    await request("/api/calls/outbound/cancel", { review: call.review.review });
+    notice("call-notice", "callCancelled");
+  } catch (error) {
+    notice("call-notice", error.message === "callReviewExpired" ? "callCancelled" : error.message,
+      error.message !== "callReviewExpired");
+  } finally {
+    call.busy = false;
+    closeCallReview();
+    renderCallControls();
+    if (state.view === "calls") byId("call-start").focus();
+  }
+}
+
+async function confirmSimulatedDial() {
+  const call = state.calls;
+  if (!call.review || call.busy) return;
+  call.busy = true;
+  notice("call-confirm-notice", "callPreparing");
+  setCallResult();
+  try {
+    const result = await request("/api/calls/outbound/confirm", { review: call.review.review, confirmed: true });
+    closeCallReview();
+    setCallResult(result);
+  } catch (error) {
+    if (error.message === "callEngineBusy") notice("call-confirm-notice", error.message, true);
+    else {
+      closeCallReview();
+      notice("call-notice", error.message, true);
+    }
+  } finally {
+    call.busy = false;
+    renderCallControls();
+    if (!callDialog.open) byId("call-start").focus();
+  }
+}
+
 function renderCalendar() {
   const { connected, busy, period, window, events } = state.calendar;
   byId("connect-calendar").hidden = connected;
@@ -2089,12 +2264,25 @@ function renderLanguage() {
   renderDiagnostics();
   renderReminder();
   renderAppointment();
+  renderCallScenarios();
+  renderCallControls();
 }
 
 byId("language").addEventListener("click", () => {
   language = language === "es" ? "en" : "es";
   writeStorage("localStorage", "assistant-language", language);
   renderLanguage();
+});
+byId("call-direction").addEventListener("change", () => {
+  renderCallScenarios();
+  renderCallControls();
+});
+byId("call-form").addEventListener("submit", submitSimulatedCall);
+byId("call-cancel").addEventListener("click", cancelCallReview);
+byId("call-confirm").addEventListener("click", confirmSimulatedDial);
+callDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  void cancelCallReview();
 });
 tabs.forEach((tab, index) => {
   tab.addEventListener("click", () => setView(tab.dataset.view, true));

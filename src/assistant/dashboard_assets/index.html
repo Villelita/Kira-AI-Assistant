@@ -66,6 +66,7 @@
           <button id="tab-calendar" type="button" role="tab" aria-selected="false" aria-controls="view-calendar" data-view="calendar" tabindex="-1" data-text="calendarTab">Calendario</button>
           <button id="tab-chat" type="button" role="tab" aria-selected="false" aria-controls="view-chat" data-view="chat" tabindex="-1" data-text="chatTab">Chat</button>
           <button id="tab-image" type="button" role="tab" aria-selected="false" aria-controls="view-image" data-view="image" tabindex="-1" data-text="imageTab">Imagen</button>
+          <button id="tab-calls" type="button" role="tab" aria-selected="false" aria-controls="view-calls" data-view="calls" tabindex="-1" data-text="callTab">Llamadas</button>
         </div>
 
         <section id="view-home" role="tabpanel" aria-labelledby="tab-home">
@@ -240,9 +241,57 @@
             </div>
           </form>
         </section>
+        <section id="view-calls" role="tabpanel" aria-labelledby="tab-calls" hidden>
+          <p data-text="callHelp">Prueba llamadas locales con contactos ficticios y la voz de Kira.</p>
+          <form id="call-form" class="actions call-form">
+            <div>
+              <label for="call-direction" data-text="callDirection">Dirección</label>
+              <select id="call-direction">
+                <option value="inbound" data-text="callInbound">Entrante</option>
+                <option value="outbound" data-text="callOutbound">Saliente</option>
+              </select>
+            </div>
+            <div>
+              <label for="call-scenario" data-text="callScenario">Escenario</label>
+              <select id="call-scenario"></select>
+            </div>
+            <button id="call-start" class="button primary" type="submit">Simular entrante</button>
+          </form>
+          <p id="call-notice" class="notice" role="status" hidden></p>
+          <section id="call-result" class="card call-result" aria-labelledby="call-result-title" hidden>
+            <h3 id="call-result-title"></h3>
+            <audio id="call-player" controls preload="metadata" data-aria="callPlayback" aria-label="Audio de la llamada simulada" hidden></audio>
+            <details id="call-transcript-panel" hidden>
+              <summary data-text="callTranscript">Transcripción</summary>
+              <ol id="call-transcript"></ol>
+            </details>
+            <section id="call-summary-panel" hidden>
+              <h4 data-text="callSummary">Resumen</h4>
+              <ul id="call-summary"></ul>
+            </section>
+            <section id="call-tasks-panel" hidden>
+              <h4 data-text="callTasks">Tareas sugeridas</h4>
+              <ul id="call-tasks"></ul>
+            </section>
+          </section>
+        </section>
       </section>
     </div>
   </main>
+
+  <dialog id="call-confirm-dialog" aria-labelledby="call-confirm-title">
+    <h2 id="call-confirm-title" data-text="callReviewTitle">Revisar llamada saliente</h2>
+    <dl class="call-preview">
+      <dt data-text="callContact">Contacto</dt><dd id="call-preview-contact"></dd>
+      <dt data-text="callPurpose">Motivo</dt><dd id="call-preview-purpose"></dd>
+      <dt data-text="callScenario">Escenario</dt><dd id="call-preview-scenario"></dd>
+    </dl>
+    <p id="call-confirm-notice" class="notice" role="status" hidden></p>
+    <div class="actions dialog-actions">
+      <button id="call-cancel" class="button" type="button" data-text="callCancel">Cancelar</button>
+      <button id="call-confirm" class="button primary" type="button" data-text="callConfirm">Confirmar marcado simulado</button>
+    </div>
+  </dialog>
 
   <dialog id="save-dialog" aria-labelledby="confirm-title">
     <h2 id="confirm-title" data-text="confirmSave">Guardar tarea</h2>

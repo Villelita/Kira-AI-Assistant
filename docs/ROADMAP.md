@@ -29,6 +29,10 @@ The owner directed the project to finish Phase 4, return to the remaining Phase 
 
 **Implemented and evaluated locally.** The terminal shows the fictitious callee and purpose. One explicit confirmation permits one simulated dial. Answer, no answer, and decline scenarios verify that the shared media and consent boundary begins only after a simulated answer. [Outbound evaluation](SIMULATED_OUTBOUND_CALL_EVALUATION.md)
 
+## Phase 5 dashboard call simulation
+
+**Implemented with owner approval.** The bilingual Calls tab runs the existing local inbound and outbound scenarios. Outbound dialing requires a server-held preview and a separate confirmation. The panel plays released audio and shows the consented transcript, summary, and task suggestions. [Dashboard call simulation evaluation](DASHBOARD_CALLS_EVALUATION.md)
+
 ## First research milestone
 
 **Complete.** The three default CPU runs each fit all four XOR inputs with the nonlinear network. Five automated tests passed, including checks of every parameter gradient in both models. The [experiment report](../research/experiments/XOR.md) records the configuration, measured losses and times, and limits of the comparison.

@@ -8,7 +8,7 @@ Phase 0 recorded the project plan and measured the development environment. Phas
 
 Phase 2 added local document retrieval, personal memory, and a Spanish intent-classification experiment. Phase 3 now includes persistent local reminders, manual tasks, task suggestions from Spanish notes, and local email review and reply drafts.
 
-Phase 5 includes inbound-call simulation and supervised outbound-call simulation using scripted events and local synthetic audio. [Inbound audio evaluation](docs/SIMULATED_CALL_AUDIO_EVALUATION.md) · [Outbound evaluation](docs/SIMULATED_OUTBOUND_CALL_EVALUATION.md)
+Phase 5 includes inbound and supervised outbound call simulation from the dashboard and terminal, using scripted events and local synthetic audio. [Dashboard call simulation evaluation](docs/DASHBOARD_CALLS_EVALUATION.md)
 
 The development machine runs Windows 11 x64 with an Intel Core i5-12500H, 31.71 GiB of RAM visible to Windows, and an RTX 3050 Laptop GPU with 4 GiB of VRAM. The [hardware assessment](docs/HARDWARE_ASSESSMENT.md) records the available interpreter, CUDA checks, and measured capacity.
 
@@ -332,6 +332,10 @@ $env:OMP_NUM_THREADS = '1'
 ```
 
 The [Transformer experiment report](research/experiments/TINY_TRANSFORMER.md) includes the equations, fixed corpus and splits, three-seed comparison, generation example, and measured CPU resource use.
+
+## Simulate calls in the dashboard
+
+Open the **Calls** tab (**Llamadas**), select a direction and scenario, and start the simulation. For an outbound call, review the fictitious contact and purpose and then select **Confirm simulated dial**. The panel shows the result and offers playback of Kira's voice and any released synthetic caller audio. Completed calls with consent show the transcript, summary, and task suggestions. This workflow has no provider connection. [Dashboard workflow and evaluation](docs/DASHBOARD_CALLS_EVALUATION.md)
 
 ## Simulate an inbound call
 
