@@ -1,11 +1,13 @@
 """Run the local assistant from PowerShell."""
 
 import argparse
+import json
 import re
 import sqlite3
 import sys
 import time
 from contextlib import ExitStack
+from dataclasses import asdict
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -30,6 +32,7 @@ from .mail_summary import summarize_mail
 from .memory import MemoryStore, MemoryStoreError
 from .reminders import ReminderError, ReminderStore, absolute_deadline, relative_deadline
 from .semantic import build_embeddings, rank_passages
+from .simulated_calls import SCENARIOS, CallState, simulate_call
 from .tasks import TaskError, TaskStore
 
 
@@ -528,6 +531,31 @@ def _run_knowledge(args: argparse.Namespace) -> None:
         _print_citations(answer.citations, excerpts=answer.status == "excerpts")
 
 
+def _run_simulated_call(args: argparse.Namespace) -> None:
+    report = simulate_call(args.scenario)
+    if args.json:
+        print(json.dumps({"simulation": args.scenario, **asdict(report)}, ensure_ascii=True))
+        return
+
+    print(f"Simulated inbound call | {args.scenario}")
+    for item in report.audit:
+        print(f"{item.sequence:>2} | {item.event} | {item.outcome}")
+        if item.outcome == "ai_disclosed" and report.disclosure:
+            _print_safe_text(f"     Kira> {report.disclosure}")
+    print(f"Outcome: {report.state}")
+    if report.state != CallState.COMPLETED:
+        return
+    print("Transcript:")
+    for number, text in enumerate(report.transcript, start=1):
+        _print_safe_text(f"  {number} | {text}")
+    print("Summary excerpts:")
+    for item in report.summary:
+        _print_safe_text(f"  {item.line} | {item.text}")
+    print("Suggested tasks (review only):")
+    for item in report.suggestions:
+        _print_safe_text(f"  {item.line} | {item.action} | {item.owner or 'unspecified'} | {item.deadline or 'unspecified'}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, default=LOCAL_ROOT / "history.sqlite3")
@@ -611,6 +639,12 @@ def main(argv: list[str] | None = None) -> int:
     for gmail_command in (inbox, acknowledge, commitments, read_message, draft_message):
         gmail_command.add_argument("--client-config", type=Path, default=LOCAL_ROOT / "gmail-client.json",
                                    help="Google Desktop app JSON, defaults to .local/gmail-client.json")
+    call = commands.add_parser("call", help="run synthetic telephony scenarios")
+    call_operations = call.add_subparsers(dest="operation", required=True)
+    simulate = call_operations.add_parser("simulate", help="simulate an inbound call without a provider")
+    simulate.add_argument("--scenario", choices=SCENARIOS, default="granted")
+    simulate.add_argument("--json", action="store_true", help="print the report as JSON")
+
     index = commands.add_parser("index", help="manage indexed text documents")
     operations = index.add_subparsers(dest="operation", required=True)
     add = operations.add_parser("add", help="index or refresh explicitly selected files")
@@ -639,6 +673,8 @@ def main(argv: list[str] | None = None) -> int:
             _run_tasks(args)
         elif args.command == "mail":
             _run_mail(args)
+        elif args.command == "call":
+            _run_simulated_call(args)
         elif args.command in ("index", "search", "ask"):
             _run_knowledge(args)
         elif not args.database.is_file():
