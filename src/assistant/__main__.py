@@ -32,6 +32,7 @@ from .mail_summary import summarize_mail
 from .memory import MemoryStore, MemoryStoreError
 from .reminders import ReminderError, ReminderStore, absolute_deadline, relative_deadline
 from .semantic import build_embeddings, rank_passages
+from .simulated_call_audio import SimulatedAudioError, simulate_audio_call
 from .simulated_calls import SCENARIOS, CallState, simulate_call
 from .tasks import TaskError, TaskStore
 
@@ -532,9 +533,18 @@ def _run_knowledge(args: argparse.Namespace) -> None:
 
 
 def _run_simulated_call(args: argparse.Namespace) -> None:
-    report = simulate_call(args.scenario)
+    if args.wav is not None and not args.audio:
+        raise SimulatedAudioError("Use --audio with --wav to save a simulated recording.")
+    metrics = None
+    if args.audio:
+        report, metrics = simulate_audio_call(args.scenario, args.wav)
+    else:
+        report = simulate_call(args.scenario)
     if args.json:
-        print(json.dumps({"simulation": args.scenario, **asdict(report)}, ensure_ascii=True))
+        result = {"simulation": args.scenario, **asdict(report)}
+        if metrics is not None:
+            result["audio"] = asdict(metrics)
+        print(json.dumps(result, ensure_ascii=True))
         return
 
     print(f"Simulated inbound call | {args.scenario}")
@@ -543,6 +553,11 @@ def _run_simulated_call(args: argparse.Namespace) -> None:
         if item.outcome == "ai_disclosed" and report.disclosure:
             _print_safe_text(f"     Kira> {report.disclosure}")
     print(f"Outcome: {report.state}")
+    if metrics is not None:
+        print(f"Synthetic audio: {metrics.audio_seconds:.2f} s | "
+              f"Synthesis: {metrics.synthesis_seconds:.2f} s | Transcription: {metrics.transcription_seconds:.2f} s")
+        if args.wav is not None and metrics.audio_seconds:
+            _print_safe_text(f"Saved synthetic audio: {args.wav}")
     if report.state != CallState.COMPLETED:
         return
     print("Transcript:")
@@ -644,6 +659,8 @@ def main(argv: list[str] | None = None) -> int:
     simulate = call_operations.add_parser("simulate", help="simulate an inbound call without a provider")
     simulate.add_argument("--scenario", choices=SCENARIOS, default="granted")
     simulate.add_argument("--json", action="store_true", help="print the report as JSON")
+    simulate.add_argument("--audio", action="store_true", help="use the local voice and Whisper on synthetic call audio")
+    simulate.add_argument("--wav", type=Path, help="save the released synthetic audio to a new local WAV file")
 
     index = commands.add_parser("index", help="manage indexed text documents")
     operations = index.add_subparsers(dest="operation", required=True)
@@ -695,7 +712,7 @@ def main(argv: list[str] | None = None) -> int:
                     store.delete(args.session_id)
                     print("Saved session deleted.")
     except (ExtractionError, GmailError, HistoryError, InferenceError, KnowledgeError, MailError, MemoryStoreError,
-            ReminderError, TaskError, OSError, sqlite3.Error) as error:
+            ReminderError, SimulatedAudioError, TaskError, OSError, sqlite3.Error) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

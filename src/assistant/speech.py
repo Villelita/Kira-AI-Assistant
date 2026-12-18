@@ -60,7 +60,7 @@ def _pcm_wav(samples: Sequence[float], sample_rate: int) -> bytes:
     return buffer.getvalue()
 
 
-def _generate(text: str, language: str, root: Path) -> bytes:
+def _generate(text: str, language: str, root: Path, speaker_id: int = 0) -> bytes:
     import sherpa_onnx
 
     model = sherpa_onnx.OfflineTtsSupertonicModelConfig(
@@ -74,7 +74,7 @@ def _generate(text: str, language: str, root: Path) -> bytes:
     generation.extra = {"lang": language}
     generation.num_steps = 8
     generation.speed = 1.0
-    generation.sid = 0
+    generation.sid = speaker_id
     audio = engine.generate(text, generation)
     return _pcm_wav(audio.samples, audio.sample_rate)
 
@@ -87,11 +87,17 @@ class LocalSpeech:
 
     def synthesize(
         self, text: object, language: object, *, cancel: Event | None = None, timeout: float = TIMEOUT_SECONDS,
+        speaker_id: int = 0,
     ) -> bytes:
         text, language = speech_input(text, language)
+        if type(speaker_id) is not int or speaker_id not in (0, 1):
+            raise SpeechError("speechInvalid")
         if not self.ready():
             raise SpeechError("speechUnavailable")
-        payload = json.dumps({"text": text, "language": language}, ensure_ascii=False).encode("utf-8")
+        request = {"text": text, "language": language}
+        if speaker_id:
+            request["speaker_id"] = speaker_id
+        payload = json.dumps(request, ensure_ascii=False).encode("utf-8")
         system_variables = {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP"}
         environment = {key: value for key, value in os.environ.items() if key.upper() in system_variables}
         command = [sys.executable, "-B", "-X", "utf8", "-m", "src.assistant.speech"]
@@ -116,7 +122,10 @@ class LocalSpeech:
 def main() -> int:
     payload = json.loads(sys.stdin.buffer.read(MAX_REQUEST_BYTES))
     text, language = speech_input(payload.get("text"), payload.get("language"))
-    sys.stdout.buffer.write(_generate(text, language, MODEL_ROOT))
+    speaker = payload.get("speaker_id", 0)
+    if type(speaker) is not int or speaker not in (0, 1):
+        raise SpeechError("speechInvalid")
+    sys.stdout.buffer.write(_generate(text, language, MODEL_ROOT, speaker))
     return 0
 
 

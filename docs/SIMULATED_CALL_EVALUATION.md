@@ -1,5 +1,7 @@
 # Simulated inbound call evaluation
 
+This report covers the original text-only run. The later [audio evaluation](SIMULATED_CALL_AUDIO_EVALUATION.md) records the real local speech engines and synthetic audio results.
+
 ## Scope
 
 The first Phase 5 increment replays built-in Spanish dialogue and events through the inbound consent state machine. The caller is one of two fictitious contact identifiers, and the only allowed direction is inbound. An approved contact must receive the AI disclosure and then grant consent in a distinct event. Spoken-looking text in a dialogue event cannot grant consent. The simulator releases a transcript only after the authorized caller grants consent and the call ends normally. A decline, withdrawal, unauthorized caller, missing consent, or disconnection yields a decision-only report.

@@ -8,7 +8,7 @@ Phase 0 recorded the project plan and measured the development environment. Phas
 
 Phase 2 added local document retrieval, personal memory, and a Spanish intent-classification experiment. Phase 3 now includes persistent local reminders, manual tasks, task suggestions from Spanish notes, and local email review and reply drafts.
 
-Phase 5 has started with an inbound-call simulator using scripted text and events. [Telephony simulation evaluation](docs/SIMULATED_CALL_EVALUATION.md)
+Phase 5 has started with an inbound-call simulator using scripted events and optional local synthetic audio. [Text simulation](docs/SIMULATED_CALL_EVALUATION.md) · [Audio evaluation](docs/SIMULATED_CALL_AUDIO_EVALUATION.md)
 
 The development machine runs Windows 11 x64 with an Intel Core i5-12500H, 31.71 GiB of RAM visible to Windows, and an RTX 3050 Laptop GPU with 4 GiB of VRAM. The [hardware assessment](docs/HARDWARE_ASSESSMENT.md) records the available interpreter, CUDA checks, and measured capacity.
 
@@ -343,6 +343,12 @@ Run a synthetic scenario from the repository root. The terminal shows the call e
 ```
 
 Use `--json` for a structured report and `--help` to see the available scenarios. The simulation uses built-in dialogue and needs no phone provider or accounts. [Scenarios and evaluation](docs/SIMULATED_CALL_EVALUATION.md)
+
+Use `--audio` to run the scenario through the installed Supertonic voice and Whisper transcription. Add `--wav` with a new local filename to save audio for listening. Kira uses its usual voice for the disclosure and closing. The fictitious caller uses a second synthetic voice. [Audio workflow and evaluation](docs/SIMULATED_CALL_AUDIO_EVALUATION.md)
+
+```powershell
+& .\.venv\Scripts\python.exe -B -X utf8 -m src.assistant call simulate --audio --wav .local\call-demo.wav
+```
 
 ## Project documentation
 

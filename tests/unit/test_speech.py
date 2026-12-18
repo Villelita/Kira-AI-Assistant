@@ -54,6 +54,10 @@ class SpeechTests(unittest.TestCase):
             _generate("Hola", "es", Path("models"))
         text, config = engine.generate.call_args.args
         self.assertEqual((text, config.extra), ("Hola", {"lang": "es"}))
+        self.assertEqual(config.sid, 0)
+        with patch.dict("sys.modules", {"sherpa_onnx": sherpa}):
+            _generate("Hola", "es", Path("models"), 1)
+        self.assertEqual(engine.generate.call_args.args[1].sid, 1)
         self.assertEqual(sherpa.OfflineTtsModelConfig.call_args.kwargs["provider"], "cpu")
 
     def test_worker_passes_text_only_through_stdin_and_checks_wave_and_timeout(self):
@@ -63,6 +67,8 @@ class SpeechTests(unittest.TestCase):
             self.assertEqual(LocalSpeech().synthesize("Mañana a las nueve", "es"), wav)
             self.assertNotIn("Mañana", " ".join(run.call_args.args[0]))
             self.assertEqual(json.loads(run.call_args.kwargs["input"]), {"text": "Mañana a las nueve", "language": "es"})
+            self.assertEqual(LocalSpeech().synthesize("Hola", "es", speaker_id=1), wav)
+            self.assertEqual(json.loads(run.call_args.kwargs["input"])["speaker_id"], 1)
             self.assertNotIn("DUMMY_SECRET", run.call_args.kwargs["env"])
             self.assertEqual(run.call_args.kwargs["timeout"], TIMEOUT_SECONDS)
             run.return_value = subprocess.CompletedProcess([], 0, b"not wav")
