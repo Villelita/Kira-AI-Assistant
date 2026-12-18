@@ -17,7 +17,11 @@ The owner directed the project to finish Phase 4, return to the remaining Phase 
 
 1. **Phase 4.** The supervised Chat reminder and live microphone transcription have passed their [reminder](CHAT_REMINDER_EVALUATION.md) and [live transcription](VOICE_EVALUATION.md#live-transcription) checks. The CPU scene-understanding evaluations are complete for [fixed choices](QWEN_VISION_EVALUATION.md) and [open questions](QWEN_OPEN_VISION_EVALUATION.md). [Dashboard image questions](DASHBOARD_IMAGE_QUESTIONS_EVALUATION.md) are available as an experimental local workflow. The [real Windows window check](IMAGE_OCR_EVALUATION.md#real-windows-notepad-window) matched the synthetic Notepad reference at 120% zoom and recorded numeric recognition errors at other zoom levels.
 2. **Phase 3.** [Local and simulated acceptance](PHASE_3_LOCAL_ACCEPTANCE.md) is documented through the local appointment `.ics` export. The report records reminder delivery and recovery, commitment evaluation, Gmail send safeguards, Calendar read simulation, scoped web access, and the local MCP tool. Live Gmail send verification awaits separate owner approval. Confirm the owner's live Calendar read before seeking approval for appointment writes.
-3. **Phase 5.** Begin telephony and consent workflows, predictive analytics and Power BI monitoring, and the 24/7 deployment assessment after the Phase 3 work is accepted.
+3. **Phase 5.** The owner approved beginning the [local inbound-call simulation](SIMULATED_CALL_EVALUATION.md) after the Phase 3 local acceptance run while live Gmail and Calendar checks remain pending. Synthetic audio is a future telephony increment. Provider calls, predictive analytics, Power BI monitoring, and the 24/7 deployment assessment remain separate milestones.
+
+## Phase 5 simulated inbound calls
+
+**Implemented and evaluated with synthetic events.** The simulator verifies contact authorization, AI disclosure, consent, and call closure. Completed consented calls yield extractive summaries and suggested tasks. Declines, withdrawals, interrupted calls, and unapproved callers yield decision-only reports. [Simulation evaluation](SIMULATED_CALL_EVALUATION.md)
 
 ## First research milestone
 

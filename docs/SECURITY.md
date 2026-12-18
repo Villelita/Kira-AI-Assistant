@@ -133,4 +133,6 @@ The local Chat reminder routes require the authenticated dashboard session. Prev
 
 ## Telephony and consent
 
+The Phase 5 simulator accepts only built-in scenarios. Contact approval and consent are distinct events, and scripted dialogue cannot create either permission. A denied, withdrawn, unauthorized, or interrupted call exposes decision metadata and omits all dialogue and derived output. Completed consented calls expose synthetic excerpts and task suggestions for review. The simulator writes no transcripts, tasks, or audit files. [Simulation evaluation](SIMULATED_CALL_EVALUATION.md)
+
 Before live operation, approve the provider, number, contact authorization, jurisdiction-specific consent and privacy requirements, data locations, and retention. Inform participants when they are interacting with AI. Record and transcribe only when the approved consent conditions are satisfied and the system can verify consent state. Define behavior for declined or withdrawn consent, and apply it to recording, transcription, and downstream use. Call summaries and extracted tasks inherit the access restrictions of their sources. Use simulations and approved fixtures before testing with real contacts.

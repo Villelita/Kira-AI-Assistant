@@ -8,6 +8,8 @@ Phase 0 recorded the project plan and measured the development environment. Phas
 
 Phase 2 added local document retrieval, personal memory, and a Spanish intent-classification experiment. Phase 3 now includes persistent local reminders, manual tasks, task suggestions from Spanish notes, and local email review and reply drafts.
 
+Phase 5 has started with an inbound-call simulator using scripted text and events. [Telephony simulation evaluation](docs/SIMULATED_CALL_EVALUATION.md)
+
 The development machine runs Windows 11 x64 with an Intel Core i5-12500H, 31.71 GiB of RAM visible to Windows, and an RTX 3050 Laptop GPU with 4 GiB of VRAM. The [hardware assessment](docs/HARDWARE_ASSESSMENT.md) records the available interpreter, CUDA checks, and measured capacity.
 
 ## Open the local dashboard
@@ -330,6 +332,17 @@ $env:OMP_NUM_THREADS = '1'
 ```
 
 The [Transformer experiment report](research/experiments/TINY_TRANSFORMER.md) includes the equations, fixed corpus and splits, three-seed comparison, generation example, and measured CPU resource use.
+
+## Simulate an inbound call
+
+Run a synthetic scenario from the repository root. The terminal shows the call events, the AI disclosure, and, for a completed call with consent, transcript excerpts and task suggestions for review.
+
+```powershell
+& .\.venv\Scripts\python.exe -B -X utf8 -m src.assistant call simulate
+& .\.venv\Scripts\python.exe -B -X utf8 -m src.assistant call simulate --scenario withdrawn
+```
+
+Use `--json` for a structured report and `--help` to see the available scenarios. The simulation uses built-in dialogue and needs no phone provider or accounts. [Scenarios and evaluation](docs/SIMULATED_CALL_EVALUATION.md)
 
 ## Project documentation
 
