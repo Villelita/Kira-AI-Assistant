@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Protocol
 
 from .commitments import MAX_CANDIDATES, Candidate, extract_with_rules
 
@@ -63,8 +64,17 @@ class CallReport:
     suggestions: tuple[Candidate, ...] = ()
 
 
+class CallMedia(Protocol):
+    def disclose(self, text: str) -> None: ...
+
+    def transcribe(self, fixture: str) -> str: ...
+
+    def discard(self) -> None: ...
+
+
 class SimulatedInboundCall:
-    def __init__(self) -> None:
+    def __init__(self, media: CallMedia | None = None) -> None:
+        self._media = media
         self._state = CallState.IDLE
         self._sequence = 0
         self._disclosed = False
@@ -90,6 +100,8 @@ class SimulatedInboundCall:
             self._state = CallState.AWAITING_DISCLOSURE
             return "contact_authorized"
         if event.kind == "disclosure" and self._state == CallState.AWAITING_DISCLOSURE:
+            if self._media is not None:
+                self._media.disclose(DISCLOSURE)
             self._disclosed = True
             self._state = CallState.AWAITING_CONSENT
             return "ai_disclosed"
@@ -114,6 +126,8 @@ class SimulatedInboundCall:
 
     def _close(self, state: CallState, outcome: str) -> str:
         self._dialogue.clear()
+        if self._media is not None:
+            self._media.discard()
         self._state = state
         return outcome
 
@@ -123,6 +137,10 @@ class SimulatedInboundCall:
         text = value.strip()
         if not text or len(text) > _MAX_TURN_CHARS or not text.isprintable() or len(self._dialogue) >= _MAX_TURNS:
             return "invalid_or_excess_dialogue"
+        if self._media is not None:
+            text = self._media.transcribe(text).strip()
+            if not text or len(text) > _MAX_TURN_CHARS or not text.isprintable():
+                return "invalid_transcript"
         self._dialogue.append(text)
         return "dialogue_accepted"
 
@@ -166,8 +184,8 @@ _SCENARIOS = {
 SCENARIOS = tuple(_SCENARIOS)
 
 
-def simulate_call(scenario: str) -> CallReport:
-    call = SimulatedInboundCall()
+def simulate_call(scenario: str, media: CallMedia | None = None) -> CallReport:
+    call = SimulatedInboundCall(media)
     for event in _SCENARIOS[scenario]:
         call.accept(event)
     return call.report()
