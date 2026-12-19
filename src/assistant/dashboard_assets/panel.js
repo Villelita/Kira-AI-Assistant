@@ -182,6 +182,8 @@ const strings = {
     callTaskReviewExpired: "La sugerencia ya no está disponible. Vuelve a simular la llamada.",
     callTaskMissing: "Elige una sugerencia de la llamada.", callTextDeadline: "El plazo del guion se guardará como texto.",
     callHistoryTitle: "Historial de llamadas simuladas", callHistoryEmpty: "Aún no hay llamadas en el historial.",
+    callHistoryAllDirections: "Entrantes y salientes", callHistoryAllConsent: "Cualquier estado",
+    callHistoryWithTasks: "Con tareas guardadas", callHistoryNoMatches: "No hay llamadas que coincidan con los filtros.",
     callHistoryMore: "Ver anteriores", callHistoryRetry: "Volver a cargar", callHistoryError: "No se pudo cargar el historial.",
     callHistoryConsent: "Consentimiento", callConsentNotRequested: "No se solicitó", callConsentUnknown: "No se pudo verificar",
     callHistoryTasks: "Tareas guardadas", callHistoryNoTasks: "Ninguna tarea guardada", callHistoryReused: "Ya existía",
@@ -385,6 +387,8 @@ const strings = {
     callTaskReviewExpired: "This suggestion is no longer available. Run the call again.",
     callTaskMissing: "Choose a suggestion from the call.", callTextDeadline: "The scripted deadline will be saved as text.",
     callHistoryTitle: "Simulated call history", callHistoryEmpty: "There are no calls in the history yet.",
+    callHistoryAllDirections: "Inbound and outbound", callHistoryAllConsent: "Any status",
+    callHistoryWithTasks: "With saved tasks", callHistoryNoMatches: "No calls match these filters.",
     callHistoryMore: "Show older calls", callHistoryRetry: "Reload", callHistoryError: "The call history could not be loaded.",
     callHistoryConsent: "Consent", callConsentNotRequested: "Not requested", callConsentUnknown: "Could not verify",
     callHistoryTasks: "Saved tasks", callHistoryNoTasks: "No saved tasks", callHistoryReused: "Already existed",
@@ -1879,10 +1883,24 @@ function renderCallTaskSuggestions() {
   }));
 }
 
+function callHistoryFilters() {
+  const params = new URLSearchParams();
+  const direction = byId("call-history-direction").value;
+  const consent = byId("call-history-consent").value;
+  if (direction) params.set("direction", direction);
+  if (consent) params.set("consent", consent);
+  if (byId("call-history-tasks").checked) params.set("has_tasks", "1");
+  return params;
+}
+
 function renderCallHistory() {
   const { calls, next, pending, loaded, failed } = state.callHistory;
   const status = byId("call-history-status");
-  const message = failed ? "callHistoryError" : !calls.length ? (pending ? "loading" : loaded ? "callHistoryEmpty" : "") : "";
+  const empty = callHistoryFilters().size ? "callHistoryNoMatches" : "callHistoryEmpty";
+  let message = "";
+  if (failed) message = "callHistoryError";
+  else if (!calls.length && pending) message = "loading";
+  else if (!calls.length && loaded) message = empty;
   status.textContent = message ? translate(message) : "";
   status.hidden = !message;
   const more = byId("call-history-more");
@@ -1915,7 +1933,9 @@ async function loadCallHistory(before = null) {
   history.failed = false;
   renderCallHistory();
   try {
-    const result = await request(before === null ? "/api/calls/history" : `/api/calls/history?before=${before}`);
+    const params = callHistoryFilters();
+    if (before !== null) params.set("before", before);
+    const result = await request(params.size ? `/api/calls/history?${params}` : "/api/calls/history");
     if (history.pending !== pending) return;
     history.calls = before === null ? result.calls : [...history.calls, ...result.calls];
     history.next = result.next_before;
@@ -2381,6 +2401,10 @@ byId("call-direction").addEventListener("change", () => {
 byId("call-form").addEventListener("submit", submitSimulatedCall);
 byId("call-cancel").addEventListener("click", cancelCallReview);
 byId("call-confirm").addEventListener("click", confirmSimulatedDial);
+byId("call-history-filters").addEventListener("change", () => {
+  Object.assign(state.callHistory, { calls: [], next: null, loaded: false });
+  void loadCallHistory();
+});
 byId("call-history-more").addEventListener("click", () => {
   const history = state.callHistory;
   void loadCallHistory(history.failed ? null : history.next);

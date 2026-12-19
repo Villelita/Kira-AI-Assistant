@@ -37,6 +37,8 @@ The owner directed the project to finish Phase 4, return to the remaining Phase 
 
 **Local history implemented with owner approval.** Calls displays outcomes, consent status, and confirmed task links for new dashboard simulations. The history stores metadata and links locally. [History evaluation](DASHBOARD_CALLS_EVALUATION.md#simulated-call-history)
 
+**History filters implemented with owner approval.** Direction, consent, and saved task links can be combined across the full local simulated history. [Filter evaluation](DASHBOARD_CALLS_EVALUATION.md#simulated-call-history-filters)
+
 ## First research milestone
 
 **Complete.** The three default CPU runs each fit all four XOR inputs with the nonlinear network. Five automated tests passed, including checks of every parameter gradient in both models. The [experiment report](../research/experiments/XOR.md) records the configuration, measured losses and times, and limits of the comparison.

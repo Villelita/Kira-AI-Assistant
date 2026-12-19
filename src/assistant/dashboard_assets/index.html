@@ -276,6 +276,29 @@
           </section>
           <section class="card call-history" aria-labelledby="call-history-title">
             <h3 id="call-history-title" data-text="callHistoryTitle">Historial de llamadas simuladas</h3>
+            <div id="call-history-filters" class="actions call-history-filters">
+              <label>
+                <span data-text="callDirection">Dirección</span>
+                <select id="call-history-direction">
+                  <option value="" data-text="callHistoryAllDirections">Entrantes y salientes</option>
+                  <option value="inbound" data-text="callInbound">Entrante</option>
+                  <option value="outbound" data-text="callOutbound">Saliente</option>
+                </select>
+              </label>
+              <label>
+                <span data-text="callHistoryConsent">Consentimiento</span>
+                <select id="call-history-consent">
+                  <option value="" data-text="callHistoryAllConsent">Cualquier estado</option>
+                  <option value="granted" data-text="callGranted">Consentimiento otorgado</option>
+                  <option value="declined" data-text="callDeclined">Consentimiento rechazado</option>
+                  <option value="withdrawn" data-text="callWithdrawn">Consentimiento retirado</option>
+                  <option value="not_granted" data-text="callNoConsent">Sin consentimiento</option>
+                  <option value="not_requested" data-text="callConsentNotRequested">No se solicitó</option>
+                  <option value="unknown" data-text="callConsentUnknown">No se pudo verificar</option>
+                </select>
+              </label>
+              <label><input id="call-history-tasks" type="checkbox"> <span data-text="callHistoryWithTasks">Con tareas guardadas</span></label>
+            </div>
             <p id="call-history-status" class="muted" role="status" hidden></p>
             <ul id="call-history-list" class="call-history-list"></ul>
             <button id="call-history-more" class="button" type="button" hidden>Ver anteriores</button>

@@ -194,6 +194,8 @@ form button { justify-self: start; margin-top: 4px; }
 .call-task-item .button { display: block; margin-top: 6px; }
 .call-task-item + .call-task-item { margin-top: 10px; }
 .call-history { margin-top: 14px; }
+.call-history-filters { margin-block: 12px; }
+.call-history-filters select { display: block; }
 .call-history-list { margin: 0; padding: 0; list-style: none; }
 .call-history-item { padding-block: 10px; overflow-wrap: anywhere; }
 .call-history-item + .call-history-item { border-top: 1px solid var(--line); }

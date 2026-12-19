@@ -226,8 +226,11 @@ class DashboardTests(unittest.TestCase):
         path = "/api/calls/history"
         self.assertEqual(self.request(path, authenticated=False)[0], 401)
         self.assertEqual(self.request(path, headers={"Origin": "https://invalid.example"})[0], 403)
-        self.assertEqual(self.request(path + "?before=-1")[0], 400)
-        self.assertEqual(self.request(path + "?before=2&before=3")[0], 400)
+        for query in ("before=-1", "before=2&before=3", "direction=missed", "direction=",
+                      "consent=accepted", "has_tasks=0", "has_tasks", "unknown=1",
+                      "direction=inbound&direction=outbound", "direction=inbound&consent=granted&has_tasks=1&before=2&other=1"):
+            with self.subTest(query=query):
+                self.assertEqual(self.request(f"{path}?{query}")[:2], (400, {"error": "invalidRequest"}))
         self.assertEqual(self.request(path)[:2], (200, {"calls": [], "next_before": None}))
         self.assertFalse(self.database.exists())
         with TaskStore.open(self.database, writable=True) as store:
@@ -273,6 +276,40 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(result["created"])
         self.assertEqual(self.request("/api/calls/history")[1]["calls"][0]["tasks"][0]["id"], result["task_id"])
+
+    def test_call_history_filters_matched_rows_before_pagination(self):
+        metrics = AudioMetrics(0, 0, 0, 0, 0, 0)
+        reports = [simulate_call(scenario) for scenario in ("granted", "duplicates", "granted", "declined")]
+        reports.append(simulate_outbound_call(preview_outbound_call("no-answer"), True))
+        with patch("src.assistant.dashboard_calls.render_call_audio",
+                   side_effect=[RenderedCall(report, metrics) for report in reports]):
+            for scenario in ("granted", "duplicates"):
+                _, call = self.post("/api/calls/inbound", {"scenario": scenario})
+                status, task = self.post("/api/calls/tasks/save", {"review": call["task_review"], "index": 0, "confirmed": True})
+                self.assertEqual((status, task["created"]), (200, scenario == "granted"))
+            for scenario in ("granted", "declined"):
+                self.assertEqual(self.post("/api/calls/inbound", {"scenario": scenario})[0], 200)
+            _, preview = self.post("/api/calls/outbound/preview", {"scenario": "no-answer"})
+            self.assertEqual(self.post("/api/calls/outbound/confirm", {"review": preview["review"], "confirmed": True})[0], 200)
+
+        def history(query):
+            status, body, _ = self.request(f"/api/calls/history?{query}")
+            self.assertEqual(status, 200)
+            return body
+
+        self.assertEqual([row["scenario"] for row in history("direction=outbound")["calls"]], ["no-answer"])
+        self.assertEqual([row["scenario"] for row in history("consent=declined")["calls"]], ["declined"])
+        self.assertEqual([row["scenario"] for row in history("has_tasks=1")["calls"]], ["duplicates", "granted"])
+        self.assertEqual(history("direction=outbound&has_tasks=1"), {"calls": [], "next_before": None})
+        query = "direction=inbound&consent=granted&has_tasks=1"
+        with patch("src.assistant.call_history._PAGE_SIZE", 1):
+            first = history(query)
+            self.assertEqual([row["scenario"] for row in first["calls"]], ["duplicates"])
+            self.assertEqual(first["next_before"], first["calls"][0]["id"])
+            second = history(f"{query}&before={first['next_before']}")
+        self.assertEqual([row["scenario"] for row in second["calls"]], ["granted"])
+        self.assertEqual(second["calls"][0]["tasks"][0]["id"], first["calls"][0]["tasks"][0]["id"])
+        self.assertIsNone(second["next_before"])
 
     def test_web_summary_requires_a_local_session_and_only_accepts_the_url(self):
         path = "/api/chat/web"
