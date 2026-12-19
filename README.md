@@ -339,7 +339,7 @@ Open the **Calls** tab (**Llamadas**), select a direction and scenario, and star
 
 Select **Save to Tasks** (**Guardar en Tareas**) on a suggestion to review its title and source excerpt before saving. A confirmed suggestion remains one task across repeated saves and simulations that produce the same action, owner, and deadline. The title preserves the scripted deadline as text. The workflow does not schedule a reminder. [Confirmed call task saves](docs/DASHBOARD_CALLS_EVALUATION.md#confirmed-task-saves)
 
-**Simulated call history** shows the direction, scenario, date, outcome, consent status, and linked tasks. Use **Show older calls** to browse earlier entries. History starts with new runs from the dashboard and survives restarts. [History and retention](docs/DASHBOARD_CALLS_EVALUATION.md#simulated-call-history)
+**Simulated call history** shows the direction, scenario, date, outcome, consent status, and linked tasks. Combine **Direction**, **Consent**, and **With saved tasks** to narrow the history. **Show older calls** keeps the selected filters. History starts with new runs from the dashboard and survives restarts. [History and retention](docs/DASHBOARD_CALLS_EVALUATION.md#simulated-call-history)
 
 ## Simulate an inbound call
 

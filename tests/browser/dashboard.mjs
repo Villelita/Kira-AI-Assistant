@@ -1642,7 +1642,7 @@ print(json.dumps({"delivery_ms_after_deadline": milliseconds(seen, due)}))
 
   for (const width of [1440, 390, 320]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
-    for (const view of ["home", "tasks", "gmail", "chat", "image"]) {
+    for (const view of ["home", "tasks", "gmail", "chat", "image", "calls"]) {
       await click(`tab-${view}`);
       assert.ok(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), `${view} overflows at ${width}px`);
     }
@@ -1656,5 +1656,31 @@ print(json.dumps({"delivery_ms_after_deadline": milliseconds(seen, due)}))
   await click("call-history-more");
   await until(() => evaluate("state.callHistory.calls.length > 2"), "saved task links after reload");
   assert.deepEqual(await evaluate("state.callHistory.calls"), recordedCalls);
+
+  async function setHistoryFilter(field, property, value) {
+    await evaluate(`(() => {
+      const input = document.getElementById(${JSON.stringify(`call-history-${field}`)});
+      input.${property} = ${JSON.stringify(value)};
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await until(() => evaluate("state.callHistory.loaded && !state.callHistory.pending"), `updated ${field} filter`);
+  }
+  await setHistoryFilter("direction", "value", "outbound");
+  assert.deepEqual(await evaluate("state.callHistory.calls"), recordedCalls.filter(({ direction }) => direction === "outbound"));
+  await setHistoryFilter("consent", "value", "not_requested");
+  assert.deepEqual(await evaluate("state.callHistory.calls"), recordedCalls.filter(({ consent }) => consent === "not_requested"));
+  await setHistoryFilter("tasks", "checked", true);
+  assert.equal(await content("call-history-status"), "No hay llamadas que coincidan con los filtros.");
+  await click("language");
+  assert.equal(await content("call-history-status"), "No calls match these filters.");
+  assert.equal(await evaluate('document.querySelector("#call-history-tasks + span").textContent'), "With saved tasks");
+  await setHistoryFilter("direction", "value", "inbound");
+  await setHistoryFilter("consent", "value", "granted");
+  assert.deepEqual(await evaluate("state.callHistory.calls"),
+    recordedCalls.filter(({ direction, consent, tasks }) => direction === "inbound" && consent === "granted" && tasks.length));
+  await setHistoryFilter("tasks", "checked", false);
+  await setHistoryFilter("consent", "value", "");
+  await setHistoryFilter("direction", "value", "");
+  assert.deepEqual(await evaluate("state.callHistory.calls"), recordedCalls.slice(0, 2));
   assert.deepEqual(errors, []);
 });

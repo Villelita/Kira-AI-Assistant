@@ -32,6 +32,12 @@ SQLite stores the metadata and task links and keeps them across restarts. Task c
 
 On December 19, 2026, 294 application tests, 27 research tests, 10 JavaScript unit tests, and the integrated Edge dashboard test passed. The browser verified the empty state and confirmed consent, saved and reused task links, canceled outbound previews, no-answer outcomes, language switching, pagination, and identical history after reload. Fixture audio kept those checks reproducible. Backend tests also reopened the dashboard on the same temporary database and injected a link error. The failed transaction left no task or link. Retrying saved one task and one link. No provider was connected.
 
+## Simulated call history filters
+
+**Direction**, **Consent**, and **With saved tasks** can be combined. SQLite selects matching records before pagination so older matches remain visible. Saved tasks include links to tasks created for the current call and links to tasks reused after deduplication. Changing the selection starts a new result list. **Show older calls** preserves the selection.
+
+On December 19, 2026, 295 application tests, 27 research tests, 10 JavaScript unit tests, and the integrated Edge dashboard test passed. The API tests used synthetic calls and a temporary database to verify malformed filters, combined matches beyond the first unfiltered page, and pagination of matching rows. The Edge test verified the Spanish and English no-match messages, filter combinations, clearing the filters, and the Calls view at 320, 390, and 1440 pixels. The test used fixture audio without a telephony provider.
+
 ## Reproduce
 
 Run this from the project root with the existing local audio assets available for the second case. The Edge test creates an isolated browser profile and uses synthetic fixtures for all calls.

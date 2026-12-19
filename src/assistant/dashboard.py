@@ -23,6 +23,7 @@ from unicodedata import category
 from urllib.parse import unquote
 
 from .calendar import CalendarError, CalendarWindow, GoogleCalendar, authorize_calendar
+from .call_history import parse_history_query
 from .chat import ContextBudgetExceeded, GenerationCancelled, InferenceError, InferenceUnavailable, Turn, respond
 from .commitments import Candidate, MAX_CANDIDATES, extract_mail_commitments
 from .dashboard_calls import DashboardCallError, DashboardCalls
@@ -725,10 +726,11 @@ class _DashboardRequest(BaseHTTPRequestHandler):
         if self.command == "GET":
             path, _, query = self.path.partition("?")
             if path == "/api/calls/history":
-                cursor = re.fullmatch(r"before=([1-9][0-9]{0,17})", query) if query else None
-                if query and cursor is None:
-                    raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest")
-                self._json(HTTPStatus.OK, panel.calls.history.list(int(cursor[1]) if cursor else None))
+                try:
+                    filters = parse_history_query(query)
+                except ValueError as exc:
+                    raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest") from exc
+                self._json(HTTPStatus.OK, panel.calls.history.list(**filters))
                 return
             asset = _ASSETS.get(self.path)
             if asset is not None:
