@@ -35,6 +35,8 @@ The owner directed the project to finish Phase 4, return to the remaining Phase 
 
 **Confirmed task saves implemented with owner approval.** The owner can review a suggestion from a completed consented simulation and save it to Tasks. A durable fingerprint suppresses repeated and concurrent saves of the same normalized action, owner, and deadline. [Confirmed call task saves](DASHBOARD_CALLS_EVALUATION.md#confirmed-task-saves)
 
+**Local history implemented with owner approval.** Calls displays outcomes, consent status, and confirmed task links for new dashboard simulations. The history stores metadata and links locally. [History evaluation](DASHBOARD_CALLS_EVALUATION.md#simulated-call-history)
+
 ## First research milestone
 
 **Complete.** The three default CPU runs each fit all four XOR inputs with the nonlinear network. Five automated tests passed, including checks of every parameter gradient in both models. The [experiment report](../research/experiments/XOR.md) records the configuration, measured losses and times, and limits of the comparison.

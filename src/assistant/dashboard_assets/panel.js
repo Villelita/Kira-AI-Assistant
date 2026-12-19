@@ -181,6 +181,11 @@ const strings = {
     callTaskSave: "Guardar en Tareas", callTaskConfirmation: "Confirma el guardado desde la vista previa.",
     callTaskReviewExpired: "La sugerencia ya no está disponible. Vuelve a simular la llamada.",
     callTaskMissing: "Elige una sugerencia de la llamada.", callTextDeadline: "El plazo del guion se guardará como texto.",
+    callHistoryTitle: "Historial de llamadas simuladas", callHistoryEmpty: "Aún no hay llamadas en el historial.",
+    callHistoryMore: "Ver anteriores", callHistoryRetry: "Volver a cargar", callHistoryError: "No se pudo cargar el historial.",
+    callHistoryConsent: "Consentimiento", callConsentNotRequested: "No se solicitó", callConsentUnknown: "No se pudo verificar",
+    callHistoryTasks: "Tareas guardadas", callHistoryNoTasks: "Ninguna tarea guardada", callHistoryReused: "Ya existía",
+    callHistoryAudioFailed: "Error de audio",
     calendarConnect: "Conectar Google Calendar", calendarAgenda: "Agenda",
     calendarToday: "Hoy", calendarWeek: "Esta semana", calendarAllDay: "Todo el día",
     calendarStart: "Conecta Google Calendar para ver tu agenda.",
@@ -379,6 +384,11 @@ const strings = {
     callTaskSave: "Save to Tasks", callTaskConfirmation: "Confirm the save from the preview.",
     callTaskReviewExpired: "This suggestion is no longer available. Run the call again.",
     callTaskMissing: "Choose a suggestion from the call.", callTextDeadline: "The scripted deadline will be saved as text.",
+    callHistoryTitle: "Simulated call history", callHistoryEmpty: "There are no calls in the history yet.",
+    callHistoryMore: "Show older calls", callHistoryRetry: "Reload", callHistoryError: "The call history could not be loaded.",
+    callHistoryConsent: "Consent", callConsentNotRequested: "Not requested", callConsentUnknown: "Could not verify",
+    callHistoryTasks: "Saved tasks", callHistoryNoTasks: "No saved tasks", callHistoryReused: "Already existed",
+    callHistoryAudioFailed: "Audio error",
     calendarConnect: "Connect Google Calendar", calendarAgenda: "Agenda",
     calendarToday: "Today", calendarWeek: "This week", calendarAllDay: "All day",
     calendarStart: "Connect Google Calendar to see your agenda.",
@@ -414,6 +424,11 @@ const callScenarios = {
 const callOutcomes = {
   completed: "callCompleted", declined: "callDeclined", withdrawn: "callWithdrawn", unauthorized: "callUnauthorized",
   disconnected: "callDisconnected", ended_without_consent: "callNoConsent", no_answer: "callNoAnswer",
+  audio_failed: "callHistoryAudioFailed",
+};
+const callConsents = {
+  granted: "callGranted", declined: "callDeclined", withdrawn: "callWithdrawn", not_granted: "callNoConsent",
+  not_requested: "callConsentNotRequested", unknown: "callConsentUnknown",
 };
 const maxImageBytes = 5 * 1024 * 1024;
 const maxImageSide = 4096;
@@ -458,6 +473,7 @@ const state = {
   gmail: { connected: false, messages: [] }, gmailBusy: false, review: null, selected: null, gmailReply: null,
   calendar: { connected: false, busy: false, statusChecked: false, period: "today", window: null, events: [] },
   calls: { busy: false, review: null, result: null, audioUrl: null },
+  callHistory: { calls: [], next: null, pending: null, loaded: false, failed: false },
   confirmation: null, saving: false, notices: {},
 };
 
@@ -538,6 +554,7 @@ async function request(path, body, {
 }
 
 function setView(view, focusTab = false) {
+  const enteringCalls = view === "calls" && state.view !== "calls";
   if (view !== "chat" && state.view === "chat") {
     stopSpeech();
     if (state.chatAudio) stopChat();
@@ -555,6 +572,7 @@ function setView(view, focusTab = false) {
     byId(tab.getAttribute("aria-controls")).hidden = !selected;
     if (selected && focusTab) tab.focus();
   }
+  if (enteringCalls) void loadCallHistory();
 }
 
 function renderVoice() {
@@ -1861,6 +1879,58 @@ function renderCallTaskSuggestions() {
   }));
 }
 
+function renderCallHistory() {
+  const { calls, next, pending, loaded, failed } = state.callHistory;
+  const status = byId("call-history-status");
+  const message = failed ? "callHistoryError" : !calls.length ? (pending ? "loading" : loaded ? "callHistoryEmpty" : "") : "";
+  status.textContent = message ? translate(message) : "";
+  status.hidden = !message;
+  const more = byId("call-history-more");
+  more.hidden = next === null && !failed;
+  more.disabled = Boolean(pending);
+  more.textContent = translate(failed ? "callHistoryRetry" : "callHistoryMore");
+  byId("call-history-list").replaceChildren(...calls.map((call) => {
+    const item = element("li", "call-history-item");
+    const direction = translate(call.direction === "outbound" ? "callOutbound" : "callInbound");
+    item.append(element("strong", null, `${direction} · ${translate(callOutcomes[call.outcome])}`));
+    const date = element("time", "muted", displayDate(call.started_at));
+    date.dateTime = call.started_at;
+    const details = element("p", "muted");
+    details.append(date, ` · ${translate(callScenarios[call.direction][call.scenario])}`);
+    item.append(details, element("p", null, `${translate("callHistoryConsent")} · ${translate(callConsents[call.consent])}`));
+    if (call.tasks.length) {
+      const tasks = element("ul", "call-history-tasks");
+      tasks.append(...call.tasks.map(({ title, created }) => element("li", null,
+        created ? title : `${title} · ${translate("callHistoryReused")}`)));
+      item.append(element("p", "muted", translate("callHistoryTasks")), tasks);
+    } else item.append(element("p", "muted", translate("callHistoryNoTasks")));
+    return item;
+  }));
+}
+
+async function loadCallHistory(before = null) {
+  const history = state.callHistory;
+  const pending = {};
+  history.pending = pending;
+  history.failed = false;
+  renderCallHistory();
+  try {
+    const result = await request(before === null ? "/api/calls/history" : `/api/calls/history?before=${before}`);
+    if (history.pending !== pending) return;
+    history.calls = before === null ? result.calls : [...history.calls, ...result.calls];
+    history.next = result.next_before;
+    history.loaded = true;
+  } catch {
+    if (history.pending !== pending) return;
+    history.failed = true;
+  } finally {
+    if (history.pending === pending) {
+      history.pending = null;
+      renderCallHistory();
+    }
+  }
+}
+
 function setCallResult(response = null) {
   const player = byId("call-player");
   if (state.calls.audioUrl) {
@@ -1915,6 +1985,7 @@ async function submitSimulatedCall(event) {
   } finally {
     call.busy = false;
     renderCallControls();
+    if (!outbound) void loadCallHistory();
   }
   if (call.review) {
     if (state.view !== "calls") {
@@ -1970,6 +2041,7 @@ async function confirmSimulatedDial() {
   } finally {
     call.busy = false;
     renderCallControls();
+    void loadCallHistory();
     if (!callDialog.open) byId("call-start").focus();
   }
 }
@@ -2251,6 +2323,7 @@ byId("confirm-save").addEventListener("click", async () => {
     const result = await request(fromCall ? "/api/calls/tasks/save" : "/api/gmail/save", { review, index, confirmed: true });
     dialog.close();
     notice(fromCall ? "call-notice" : "gmail-notice", result.created ? "saved" : "alreadySaved");
+    if (fromCall) void loadCallHistory();
     await loadTasks();
   } catch (error) {
     notice("confirm-notice", error.message, true);
@@ -2293,6 +2366,7 @@ function renderLanguage() {
   renderCallScenarios();
   renderCallControls();
   renderCallTaskSuggestions();
+  renderCallHistory();
 }
 
 byId("language").addEventListener("click", () => {
@@ -2307,6 +2381,10 @@ byId("call-direction").addEventListener("change", () => {
 byId("call-form").addEventListener("submit", submitSimulatedCall);
 byId("call-cancel").addEventListener("click", cancelCallReview);
 byId("call-confirm").addEventListener("click", confirmSimulatedDial);
+byId("call-history-more").addEventListener("click", () => {
+  const history = state.callHistory;
+  void loadCallHistory(history.failed ? null : history.next);
+});
 callDialog.addEventListener("cancel", (event) => {
   event.preventDefault();
   void cancelCallReview();

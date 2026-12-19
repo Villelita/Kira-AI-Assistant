@@ -4,7 +4,7 @@
 
 Open **Calls** in the local dashboard, choose **Inbound** or **Outbound**, and select a built-in scenario. Select **Simulate inbound call** to start an inbound run. An outbound run first displays the fictitious contact, purpose, and scenario. **Confirm simulated dial** submits a session-bound, single-use review that expires after five minutes. **Cancel** closes the review without running the simulation. When the simulation finishes, use the browser's audio controls to play the released WAV. Successful calls with consent show the transcript, source lines, and task suggestions.
 
-The dashboard uses the existing scripted call state machine, Kira's local Supertonic voice, and local Whisper. The provider, contact list, microphone, and telephone network are outside this workflow. The simulated callee's consent is a different event from the owner's authorization to mark the outgoing call. Declined or withdrawn consent omits caller content. No-answer scenarios omit audio and transcript. The dashboard keeps the final WAV and result in the current page instead of storing a call record.
+The dashboard uses the existing scripted call state machine, Kira's local Supertonic voice, and local Whisper. The provider, contact list, microphone, and telephone network are outside this workflow. The simulated callee's consent is a different event from the owner's authorization to start the outbound call. Declined or withdrawn consent omits caller content. No-answer scenarios omit audio and transcript. The dashboard keeps the final WAV, transcript, and suggestions in the current page.
 
 ## Verification
 
@@ -23,6 +23,14 @@ The Python regression passed 291 application tests and 27 research tests. The ta
 In Edge with bounded fixture audio, closing the confirmation caused no save, two clicks on the confirm button sent one request, and replaying the same commitment left the Tasks count unchanged. One confirmed save updated the Tasks count in 62 ms.
 
 A subsequent Edge run with the installed local speech engines generated a suggestion, saved it to the temporary Tasks database, and returned the existing task when confirmed again. In that run, confirmation to an updated Tasks count took 57 ms. Both browser variants passed.
+
+## Simulated call history
+
+The Calls tab lists dashboard simulations by most recent first. Each row shows the scenario, direction, date, outcome, scripted consent, and tasks explicitly saved from that run. The panel fetches 25 results at a time. It links a repeated commitment to the pre-existing task when the owner confirms the save. The history distinguishes granted, declined, withdrawn, not granted after disclosure, not requested, and unknown after an audio failure. Interrupted runs can show granted consent alongside the interruption outcome, while still releasing no caller content.
+
+SQLite stores the metadata and task links and keeps them across restarts. Task creation or lookup and link creation commit together. The history stores no audio, transcript, report excerpts, unconfirmed suggestions, or access credentials. It starts with new dashboard simulations, including no-answer outcomes and controlled audio failures. Canceled reviews do not represent calls. Previous terminal and dashboard runs remain outside this record because they had no durable call history.
+
+On December 19, 2026, 294 application tests, 27 research tests, 10 JavaScript unit tests, and the integrated Edge dashboard test passed. The browser verified the empty state and confirmed consent, saved and reused task links, canceled outbound previews, no-answer outcomes, language switching, pagination, and identical history after reload. Fixture audio kept those checks reproducible. Backend tests also reopened the dashboard on the same temporary database and injected a link error. The failed transaction left no task or link. Retrying saved one task and one link. No provider was connected.
 
 ## Reproduce
 

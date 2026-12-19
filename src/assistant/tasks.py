@@ -1,6 +1,6 @@
 """Local tasks with optional deadlines, linked reminders, and source fingerprints."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -62,8 +62,9 @@ class TaskStore:
 
     def add_from_source(
         self, title: str, now: datetime, *, fingerprint: str, due: datetime | None = None,
+        on_saved: Callable[[Task, bool], None] | None = None,
     ) -> tuple[Task, bool]:
-        """Create a confirmed task once, returning the existing task on repeated saves."""
+        """Find or create a task and optionally link it within the same transaction."""
         with self.connection:
             # Acquire the write lock before looking for an existing source.
             self.connection.execute("BEGIN IMMEDIATE")
@@ -78,12 +79,16 @@ class TaskStore:
                 FROM task_sources JOIN tasks ON tasks.id = task_sources.task_id
                 WHERE task_sources.fingerprint = ?
             """, (fingerprint,)).fetchone()
-            if existing is not None:
-                return Task(*existing), False
-            task = self._insert_task(title, now, due=due)
-            self.connection.execute("INSERT INTO task_sources (fingerprint, task_id) VALUES (?, ?)",
-                                    (fingerprint, task.id))
-            return task, True
+            created = existing is None
+            if existing is None:
+                task = self._insert_task(title, now, due=due)
+                self.connection.execute("INSERT INTO task_sources (fingerprint, task_id) VALUES (?, ?)",
+                                        (fingerprint, task.id))
+            else:
+                task = Task(*existing)
+            if on_saved is not None:
+                on_saved(task, created)
+            return task, created
 
     def _insert_task(
         self, title: str, now: datetime, *, due: datetime | None = None, remind: bool = False,

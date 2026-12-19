@@ -723,6 +723,13 @@ class _DashboardRequest(BaseHTTPRequestHandler):
         self._authorize_request()
         panel = self.server.panel
         if self.command == "GET":
+            path, _, query = self.path.partition("?")
+            if path == "/api/calls/history":
+                cursor = re.fullmatch(r"before=([1-9][0-9]{0,17})", query) if query else None
+                if query and cursor is None:
+                    raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest")
+                self._json(HTTPStatus.OK, panel.calls.history.list(int(cursor[1]) if cursor else None))
+                return
             asset = _ASSETS.get(self.path)
             if asset is not None:
                 name, mime = asset
