@@ -10,7 +10,18 @@ The bilingual Calendar tab shows today or the current Monday–Sunday week from 
 2. Open the local dashboard and choose **Calendar → Connect Google Calendar**. Select the account and approve the separate `https://www.googleapis.com/auth/calendar.events.owned.readonly` grant. Kira reads the primary calendar. The provider scope covers events on calendars owned by the account. [Google Calendar scopes](https://developers.google.com/workspace/calendar/api/auth)
 3. Choose **Today** or **This week**. Use **Disconnect** to clear the local token and the rows in the current page. Provider consent can be managed through Google Account settings.
 
-The existing `gmail` dependency group supplies the shared desktop OAuth library. The launcher detected `google-auth-oauthlib` 1.5.0 in the project environment. Consent and the first live read from the owner's account remain pending.
+The existing `gmail` dependency group supplies the shared desktop OAuth library. The launcher detected `google-auth-oauthlib` 1.5.0 in the project environment.
+
+## First live read
+
+On December 19, 2026, the owner granted read-only access from the local Windows dashboard in Chrome. Google rejected the initial agenda request. The Google Cloud console subsequently showed the Calendar API enabled for the existing OAuth project, and both queries succeeded on retry with the same dashboard session.
+
+| View | Displayed range in `America/Mexico_City` | Result |
+| --- | --- | --- |
+| Today | December 19, 2026 | Zero events and the normal empty agenda message. |
+| This week | December 14–20, 2026 | Zero events and the normal empty agenda message. |
+
+This run verified live consent, primary calendar access, the displayed local ranges, and the empty state. Matching a populated live event and its time against Google Calendar remains unverified. The evaluation records no account identifiers, credentials, or event contents. No calendar writes were performed.
 
 ## Method
 

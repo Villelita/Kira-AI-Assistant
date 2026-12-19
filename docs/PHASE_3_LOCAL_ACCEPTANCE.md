@@ -18,7 +18,7 @@ The full run passed 264 Python application tests, 27 Python research tests, and 
 ## Remaining provider checks
 
 - **Gmail:** Verify separate live send consent with the owner's selected account. Send one real reply only after the owner chooses the message and confirms the exact recipient and content.
-- **Google Calendar:** Obtain the owner's read consent and verify Today and This week against the live primary calendar. Writing a provider event remains a separate milestone and approval. Import of the exported file into a third-party calendar is also unverified.
+- **Google Calendar:** Owner consent and both live read ranges were verified on December 19, 2026. Both ranges returned zero primary-calendar events. A comparison with a populated live agenda remains open. Writing a provider event remains a separate milestone and approval. Import of the exported file into a third-party calendar is also unverified. [First live read](GOOGLE_CALENDAR_EVALUATION.md#first-live-read)
 
 ## Reproduce the local run
 
