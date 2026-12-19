@@ -1,6 +1,7 @@
 import http.client
 import io
 import json
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -111,6 +112,7 @@ class DashboardTests(unittest.TestCase):
                 _, expired = self.post(f"{base}/preview", scenario)
                 self.assertEqual(self.post(f"{base}/confirm", {"review": expired["review"], "confirmed": True})[0], 409)
             render.assert_not_called()
+        self.assertEqual(self.request("/api/calls/history")[:2], (200, {"calls": [], "next_before": None}))
 
     def test_dashboard_confirm_uses_reviewed_scenario_once_and_shares_engine_lock(self):
         base = "/api/calls/outbound"
@@ -141,6 +143,9 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIsNone(body["wav"])
         self.assertEqual(body["transcript"], [])
+        history = self.request("/api/calls/history")[1]["calls"]
+        self.assertEqual([(row["outcome"], row["consent"]) for row in history],
+                         [("unauthorized", "not_requested"), ("audio_failed", "unknown")])
 
     def test_call_task_save_requires_current_review_and_explicit_confirmation(self):
         path = "/api/calls/tasks/save"
@@ -163,7 +168,10 @@ class DashboardTests(unittest.TestCase):
             _, withdrawn = self.post("/api/calls/inbound", {"scenario": "withdrawn"})
             self.assertNotIn("task_review", withdrawn)
             self.assertEqual(self.post(path, approval), (409, {"error": "callTaskReviewExpired"}))
-        self.assertFalse(self.database.exists())
+        with TaskStore.open(self.database) as store:
+            self.assertEqual(store.list_tasks(), [])
+        history = self.request("/api/calls/history")[1]["calls"]
+        self.assertEqual([(row["consent"], row["tasks"]) for row in history], [("withdrawn", []), ("granted", [])])
 
     def test_call_task_save_deduplicates_concurrent_and_repeated_simulations(self):
         path = "/api/calls/tasks/save"
@@ -194,6 +202,12 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(tasks[0].title, "enviará el material del taller · Irene · mañana")
         self.assertIsNone(tasks[0].due_at)
         self.assertIsNone(tasks[0].reminder_id)
+        history = self.request("/api/calls/history")[1]["calls"]
+        self.assertEqual([(row["scenario"], row["consent"]) for row in history], [("duplicates", "granted"), ("granted", "granted")])
+        self.assertEqual([row["tasks"] for row in history], [
+            [{"id": task_id, "title": tasks[0].title, "created": False}],
+            [{"id": task_id, "title": tasks[0].title, "created": True}],
+        ])
 
     def test_call_task_save_distinguishes_different_suggested_deadlines(self):
         report = simulate_call("granted")
@@ -207,6 +221,58 @@ class DashboardTests(unittest.TestCase):
             self.assertTrue(result["created"])
         with TaskStore.open(self.database) as store:
             self.assertEqual(len(store.list_tasks()), 2)
+
+    def test_call_history_is_authenticated_and_does_not_create_an_empty_database(self):
+        path = "/api/calls/history"
+        self.assertEqual(self.request(path, authenticated=False)[0], 401)
+        self.assertEqual(self.request(path, headers={"Origin": "https://invalid.example"})[0], 403)
+        self.assertEqual(self.request(path + "?before=-1")[0], 400)
+        self.assertEqual(self.request(path + "?before=2&before=3")[0], 400)
+        self.assertEqual(self.request(path)[:2], (200, {"calls": [], "next_before": None}))
+        self.assertFalse(self.database.exists())
+        with TaskStore.open(self.database, writable=True) as store:
+            store.add("A previous local task", datetime.now(UTC))
+        self.assertEqual(self.request(path)[:2], (200, {"calls": [], "next_before": None}))
+        with TaskStore.open(self.database) as store:
+            self.assertEqual(len(store.list_tasks()), 1)
+
+    def test_call_history_pages_consent_metadata_without_transcripts(self):
+        base = "/api/calls"
+        metrics = AudioMetrics(0, 0, 0, 0, 0, 0)
+        render = [RenderedCall(simulate_call(scenario), metrics) for scenario in ("declined", "no-consent", "disconnected")]
+        render.append(RenderedCall(simulate_outbound_call(preview_outbound_call("no-answer"), True), metrics))
+        with (patch("src.assistant.dashboard_calls.render_call_audio", side_effect=render),
+              patch("src.assistant.call_history._PAGE_SIZE", 2)):
+            for scenario in ("declined", "no-consent", "disconnected"):
+                self.assertEqual(self.post(f"{base}/inbound", {"scenario": scenario})[0], 200)
+            _, preview = self.post(f"{base}/outbound/preview", {"scenario": "no-answer"})
+            self.assertEqual(self.post(f"{base}/outbound/confirm", {"review": preview["review"], "confirmed": True})[0], 200)
+            _, first, _ = self.request(f"{base}/history")
+            _, second, _ = self.request(f"{base}/history?before={first['next_before']}")
+        self.assertEqual([(row["direction"], row["outcome"], row["consent"]) for row in first["calls"] + second["calls"]], [
+            ("outbound", "no_answer", "not_requested"), ("inbound", "disconnected", "granted"),
+            ("inbound", "ended_without_consent", "not_granted"), ("inbound", "declined", "declined"),
+        ])
+        self.assertIsNone(second["next_before"])
+        for row in first["calls"] + second["calls"]:
+            self.assertEqual(set(row), {"id", "started_at", "direction", "scenario", "outcome", "consent", "tasks"})
+            self.assertEqual(row["tasks"], [])
+
+    def test_call_history_link_failure_rolls_back_task_and_receipt(self):
+        report = RenderedCall(simulate_call("granted"), AudioMetrics(0, 0, 0, 0, 0, 0))
+        with patch("src.assistant.dashboard_calls.render_call_audio", return_value=report):
+            _, call = self.post("/api/calls/inbound", {"scenario": "granted"})
+        path = "/api/calls/tasks/save"
+        approval = {"review": call["task_review"], "index": 0, "confirmed": True}
+        with patch("src.assistant.call_history.CallHistory.link_task", side_effect=sqlite3.OperationalError("fixture")):
+            self.assertEqual(self.post(path, approval), (500, {"error": "localError"}))
+        with TaskStore.open(self.database) as store:
+            self.assertEqual(store.list_tasks(include_completed=True), [])
+        self.assertEqual(self.request("/api/calls/history")[1]["calls"][0]["tasks"], [])
+        status, result = self.post(path, approval)
+        self.assertEqual(status, 200)
+        self.assertTrue(result["created"])
+        self.assertEqual(self.request("/api/calls/history")[1]["calls"][0]["tasks"][0]["id"], result["task_id"])
 
     def test_web_summary_requires_a_local_session_and_only_accepts_the_url(self):
         path = "/api/chat/web"

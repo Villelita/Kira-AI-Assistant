@@ -194,6 +194,7 @@ with patch("src.assistant.dashboard.authorize_gmail", return_value="synthetic"),
      patch.object(LocalImageVision, "answer", answer_image), \\
      patch("src.assistant.web_read._download", side_effect=public_page), \\
      patch("src.assistant.dashboard_calls.render_call_audio", side_effect=dashboard_call_audio), \\
+     patch("src.assistant.call_history._PAGE_SIZE", 2), \\
      patch("src.assistant.dashboard.diagnose", side_effect=diagnose_fixture):
     inbox.return_value.list_recent.return_value = [
         InboxEntry("test-message", "sender@example.invalid", subject, datetime(2026, 12, 8, tzinfo=UTC)),
@@ -1131,12 +1132,16 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   const beforeCalls = providerRequests();
   await click("tab-calls");
   assert.equal(await content("tab-calls"), "Llamadas");
+  await until(async () => (await content("call-history-status")).includes("Aún no hay llamadas"), "empty simulated call history");
   assert.deepEqual(await evaluate("Array.from(document.querySelector('#call-scenario').options, option => option.value)"),
     ["granted", "declined", "withdrawn", "unauthorized", "disconnected", "duplicates", "no-consent"]);
   const inboundStarted = performance.now();
   await click("call-start");
   await until(async () => (await content("call-result-title")) === "Simulación completada", "inbound simulated call", 70000);
   await until(() => evaluate("document.querySelector('#call-player').readyState >= 1"), "decoded inbound WAV");
+  await until(async () => (await content("call-history-list")).includes("Consentimiento otorgado"), "inbound consent in call history");
+  assert.match(await content("call-history-list"), /Ninguna tarea guardada/);
+  assert.doesNotMatch(await content("call-history-list"), /El material del taller está listo/);
   context.diagnostic(`Inbound call to browser audio: ${(performance.now() - inboundStarted).toFixed(0)} ms.`);
   assert.equal(await evaluate("state.calls.result.audio.transcription_calls"), 2);
   if (!realCallAudio) {
@@ -1185,6 +1190,7 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
     context.diagnostic(`Call task confirmation to updated task count: ${(performance.now() - taskSaveStarted).toFixed(0)} ms.`);
     assert.equal(callCount("tasks/save"), 1);
     assert.equal(await content("call-notice"), "Tarea guardada.");
+    await until(async () => (await content("call-history-list")).includes(item.title), "saved task in call history");
     await click("tab-tasks");
     assert.ok((await content("tasks-list")).includes(item.title));
     await click("tab-calls");
@@ -1199,17 +1205,23 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
     await until(async () => (await content("call-notice")) === "Esta tarea ya estaba guardada.", "duplicate call task detected");
     assert.equal(callCount("tasks/save"), 2);
     assert.equal(Number(await content("count-open")), beforeCallTasks + 1);
+    if (!realCallAudio) {
+      await until(async () => (await content("call-history-list")).includes("Ya existía"), "existing task linked to the repeated call");
+      assert.equal(await evaluate("state.callHistory.calls[0].tasks[0].id === state.callHistory.calls[1].tasks[0].id"), true);
+    }
     return true;
   }
   const savedInboundSuggestion = await verifyCallTaskSave();
 
   await selectCall("direction", "outbound");
+  const historyBeforeCancel = await evaluate("state.callHistory.calls.map(call => call.id)");
   await click("call-start");
   await until(() => evaluate("document.querySelector('#call-confirm-dialog').open"), "outbound call preview");
   assert.match(await content("call-preview-contact"), /Irene/);
   assert.match(await content("call-preview-purpose"), /material del taller/);
   assert.equal(await evaluate("document.activeElement.id"), "call-cancel");
   assert.equal(callCount("outbound/confirm"), 0);
+  assert.deepEqual(await evaluate("state.callHistory.calls.map(call => call.id)"), historyBeforeCancel);
   await click("call-cancel");
   await until(async () => (await content("call-notice")).includes("antes de marcar"), "cancelled outbound call");
   assert.equal(callCount("outbound/cancel"), 1);
@@ -1242,6 +1254,7 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   await click("language");
   assert.equal(await content("tab-calls"), "Calls");
   assert.equal(await content("call-result-title"), "Simulation completed");
+  assert.equal(await content("call-history-title"), "Simulated call history");
   if (!realCallAudio) assert.equal(await evaluate("document.querySelector('#call-tasks button').textContent"), "Save to Tasks");
   await selectCall("scenario", "no-answer");
   await click("call-start");
@@ -1251,6 +1264,12 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   assert.equal(await evaluate("document.querySelector('#call-player').hidden"), true);
   assert.equal(await evaluate("document.querySelector('#call-transcript-panel').hidden"), true);
   assert.equal(await evaluate("state.calls.result.audio.transcription_calls"), 0);
+  await until(async () => (await content("call-history-list")).includes("Not requested"), "no consent requested when nobody answers");
+  assert.equal(await evaluate("state.callHistory.calls[0].outcome"), "no_answer");
+  assert.equal(await evaluate("state.callHistory.calls[0].tasks.length"), 0);
+  await click("call-history-more");
+  await until(() => evaluate("state.callHistory.calls.length > 2"), "paginated history shows older simulations");
+  const recordedCalls = await evaluate("state.callHistory.calls");
   assert.equal(providerRequests(), beforeCalls);
   await click("language");
 
@@ -1628,5 +1647,14 @@ print(json.dumps({"delivery_ms_after_deadline": milliseconds(seen, due)}))
       assert.ok(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), `${view} overflows at ${width}px`);
     }
   }
+  await send("Emulation.clearDeviceMetricsOverride");
+  const beforeReload = await evaluate("performance.timeOrigin");
+  await send("Page.reload");
+  await until(() => evaluate(`document.readyState === 'complete' && performance.timeOrigin > ${beforeReload}`), "dashboard reload");
+  await click("tab-calls");
+  await until(async () => (await content("call-history-list")).includes("No se solicitó"), "saved history after dashboard reload");
+  await click("call-history-more");
+  await until(() => evaluate("state.callHistory.calls.length > 2"), "saved task links after reload");
+  assert.deepEqual(await evaluate("state.callHistory.calls"), recordedCalls);
   assert.deepEqual(errors, []);
 });

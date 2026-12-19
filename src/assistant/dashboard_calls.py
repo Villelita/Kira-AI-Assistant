@@ -5,6 +5,7 @@ import re
 from base64 import b64encode
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from functools import partial
 from hashlib import sha256
 from http import HTTPStatus
 from pathlib import Path
@@ -13,6 +14,7 @@ from threading import Lock
 from time import monotonic
 from unicodedata import normalize
 
+from .call_history import CallHistory
 from .commitments import Candidate
 from .simulated_call_audio import SimulatedAudioError, render_call_audio
 from .simulated_calls import OUTBOUND_SCENARIOS, SCENARIOS, CallState, OutboundPreview, preview_outbound_call
@@ -42,6 +44,7 @@ class _Review:
 class _TaskReview:
     token: str
     session: str
+    call_id: int
     candidates: tuple[Candidate, ...]
 
 
@@ -71,6 +74,7 @@ class DashboardCalls:
         self._pending: _Review | None = None
         self._task_review: _TaskReview | None = None
         self._database = database
+        self.history = CallHistory(database)
 
     def preview(self, payload: dict, session: str) -> dict:
         preview = preview_outbound_call(_scenario(payload, OUTBOUND_SCENARIOS))
@@ -98,13 +102,15 @@ class DashboardCalls:
             raise DashboardCallError(HTTPStatus.CONFLICT, "callEngineBusy")
 
     def _run(self, scenario: str | OutboundPreview, session: str, *, confirmed: bool = False) -> dict:
+        started = datetime.now(UTC)
         try:
             with self._review_lock:
                 self._task_review = None
             result = render_call_audio(scenario, confirmed=confirmed, speech=self._speech, whisper=self._voice)
+            call_id = self.history.record(scenario, started, result.report)
             report = asdict(result.report)
             if result.report.state == CallState.COMPLETED and result.report.suggestions:
-                review = _TaskReview(token_urlsafe(24), session, result.report.suggestions)
+                review = _TaskReview(token_urlsafe(24), session, call_id, result.report.suggestions)
                 with self._review_lock:
                     self._task_review = review
                 report["task_review"] = review.token
@@ -114,6 +120,7 @@ class DashboardCalls:
                 "wav": b64encode(result.wav).decode("ascii") if result.wav else None,
             }
         except SimulatedAudioError:
+            self.history.record(scenario, started, None)
             raise DashboardCallError(HTTPStatus.BAD_GATEWAY, "callAudioFailed") from None
         finally:
             self._inference_lock.release()
@@ -145,5 +152,6 @@ class DashboardCalls:
             candidate = review.candidates[index]
         with TaskStore.open(self._database, writable=True) as store:
             task, created = store.add_from_source(_task_title(candidate), datetime.now(UTC),
-                                                  fingerprint=_task_fingerprint(candidate))
+                                                  fingerprint=_task_fingerprint(candidate),
+                                                  on_saved=partial(self.history.link_task, store.connection, review.call_id))
         return {"task_id": task.id, "created": created}
