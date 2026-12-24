@@ -6,9 +6,11 @@ Kira is a local-first, proactive personal assistant paired with an independent a
 
 Phase 0 recorded the project plan and measured the development environment. Phase 1 includes the first NumPy research experiment and a Spanish-capable local text CLI with optional saved conversations. Both run on the laptop CPU.
 
-Phase 2 added local document retrieval, personal memory, and a Spanish intent-classification experiment. Phase 3 now includes persistent local reminders, manual tasks, task suggestions from Spanish notes, and local email review and reply drafts.
+Phase 2 added local document retrieval, personal memory, and a Spanish intent-classification experiment. Phase 3 added persistent reminders, task extraction, Gmail review, Google Calendar reading, local appointment exports, approved web sources, and MCP document search. The [Phase 3 acceptance record](docs/PHASE_3_LOCAL_ACCEPTANCE.md) describes the live checks and the remaining supervised Gmail send verification.
 
-Phase 5 includes inbound and supervised outbound call simulation from the dashboard and terminal, using scripted events and local synthetic audio. [Dashboard call simulation evaluation](docs/DASHBOARD_CALLS_EVALUATION.md)
+Phase 4 added live transcription, interruptible spoken replies, window capture, OCR, and experimental image questions. The independent [Transformer experiment](research/experiments/TINY_TRANSFORMER.md) trains a small character model from scratch on CPU.
+
+Phase 5 includes inbound and supervised outbound call simulation from the dashboard and terminal. The dashboard tracks consent, links confirmed tasks, and exports filtered metrics. The [call performance analysis](docs/CALL_PERFORMANCE_ANALYSIS.md) compares measured processing time with the time until audio was available in the browser.
 
 The development machine runs Windows 11 x64 with an Intel Core i5-12500H, 31.71 GiB of RAM visible to Windows, and an RTX 3050 Laptop GPU with 4 GiB of VRAM. The [hardware assessment](docs/HARDWARE_ASSESSMENT.md) records the available interpreter, CUDA checks, and measured capacity.
 
@@ -20,7 +22,7 @@ Double-click `scripts/open-dashboard.cmd` in File Explorer, or run it from the p
 & .\scripts\open-dashboard.cmd
 ```
 
-The dashboard opens in your browser on this computer. The start screen pairs a voice console with **Overview**, **Tasks**, **Gmail**, **Calendar**, **Chat**, and **Image** tabs. **Overview** shows task counts, the first two active tasks, and a shortcut to the most recent email when Gmail is connected. **Tasks** manages the tasks shared with the CLI, **Gmail** reviews mail, and **Calendar** shows the primary Google calendar after consent.
+The dashboard opens in your browser on this computer. The start screen pairs a voice console with **Overview**, **Tasks**, **Gmail**, **Calendar**, **Chat**, **Image**, and **Calls** tabs. **Overview** shows task counts, the first two active tasks, and a shortcut to the most recent email when Gmail is connected. **Tasks** manages the tasks shared with the CLI, **Gmail** reviews mail, and **Calendar** shows the primary Google calendar after consent.
 
 In **Overview** (**Resumen**), select **Check local engines** (**Comprobar motores locales**) to check for the prerequisites for Chat, transcription, speech synthesis, and OCR. **Run tests** (**Ejecutar pruebas**) verifies the detected engines with bundled synthetic samples and shows an outcome and duration for each probe. [Engine diagnostic evaluation](docs/ENGINE_DIAGNOSTICS_EVALUATION.md)
 
