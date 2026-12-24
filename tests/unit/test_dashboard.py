@@ -1,3 +1,4 @@
+import csv
 import http.client
 import io
 import json
@@ -221,6 +222,9 @@ class DashboardTests(unittest.TestCase):
             self.assertTrue(result["created"])
         with TaskStore.open(self.database) as store:
             self.assertEqual(len(store.list_tasks()), 2)
+        export = self.request("/api/calls/metrics?has_tasks=1")[1]
+        self.assertEqual(export["count"], 1)
+        self.assertEqual(next(csv.DictReader(io.StringIO(export["csv"])))["new_tasks"], "2")
 
     def test_call_history_is_authenticated_and_does_not_create_an_empty_database(self):
         path = "/api/calls/history"
@@ -310,6 +314,60 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual([row["scenario"] for row in second["calls"]], ["granted"])
         self.assertEqual(second["calls"][0]["tasks"][0]["id"], first["calls"][0]["tasks"][0]["id"])
         self.assertIsNone(second["next_before"])
+
+        with patch("src.assistant.call_history._PAGE_SIZE", 1):
+            status, export, headers = self.request(f"/api/calls/metrics?{query}")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(export["count"], 2)
+        rows = list(csv.DictReader(io.StringIO(export["csv"])))
+        self.assertEqual([(row["new_tasks"], row["reused_tasks"]) for row in rows], [("0", "1"), ("1", "0")])
+        self.assertNotIn(first["calls"][0]["tasks"][0]["title"], export["csv"])
+        self.assertNotIn(first["calls"][0]["tasks"][0]["id"], export["csv"])
+        self.assertEqual(self.request("/api/calls/metrics?direction=outbound&has_tasks=1")[:2],
+                         (200, {"count": 0, "csv": ""}))
+
+    def test_call_metrics_reject_unauthorized_or_invalid_requests_without_creating_storage(self):
+        path = "/api/calls/metrics"
+        self.assertEqual(self.request(path, authenticated=False)[0], 401)
+        self.assertEqual(self.request(path, headers={"Origin": "https://invalid.example"})[0], 403)
+        for query in ("before=1", "direction=inbound&direction=outbound", "consent=unknown&has_tasks=0", "include=title"):
+            with self.subTest(query=query):
+                self.assertEqual(self.request(f"{path}?{query}")[:2], (400, {"error": "invalidRequest"}))
+        self.assertEqual(self.request(path)[:2], (200, {"count": 0, "csv": ""}))
+        self.assertFalse(self.database.exists())
+
+    def test_call_metrics_read_legacy_history_and_measure_only_new_audio(self):
+        path = "/api/calls/metrics"
+        with TaskStore.open(self.database, writable=True) as store, store.connection as connection:
+            connection.execute("""CREATE TABLE simulated_calls (
+                id INTEGER PRIMARY KEY, started_at TEXT, direction TEXT, scenario TEXT, outcome TEXT, consent TEXT
+            )""")
+            connection.execute("CREATE TABLE simulated_call_tasks (call_id INTEGER, task_id TEXT, created INTEGER)")
+            connection.execute("""INSERT INTO simulated_calls VALUES
+                (1, '2026-01-05T23:00:00.000000+00:00', 'inbound', 'granted', 'completed', 'granted')
+            """)
+        original = self.database.read_bytes()
+        legacy = self.request(path)[1]
+        self.assertEqual(legacy["csv"].splitlines(), [
+            "schema_version,simulation_date_utc,direction,outcome,consent,new_tasks,reused_tasks,render_ms",
+            "1,2026-01-05,inbound,completed,granted,0,0,",
+        ])
+        self.assertEqual(self.database.read_bytes(), original)
+        result = RenderedCall(simulate_call("granted"), AudioMetrics(1, 1, 0, 0, 1, 1), b"fixture audio")
+        with (patch("src.assistant.dashboard_calls.render_call_audio", side_effect=[result, SimulatedAudioError("test")]),
+              patch("src.assistant.dashboard_calls.monotonic_ns", side_effect=[1_000_000, 126_500_000, 500_000_000])):
+            self.assertEqual(self.post("/api/calls/inbound", {"scenario": "granted"})[0], 200)
+            self.assertEqual(self.post("/api/calls/inbound", {"scenario": "granted"})[0], 502)
+        self.server.panel = Dashboard(self.database, self.credentials)
+        exported = self.request(path)[1]
+        rows = list(csv.DictReader(io.StringIO(exported["csv"])))
+        self.assertEqual([(row["outcome"], row["render_ms"]) for row in rows],
+                         [("audio_failed", ""), ("completed", "125"), ("completed", "")])
+        self.assertEqual(rows[-1]["simulation_date_utc"], "2026-01-05")
+        with TaskStore.open(self.database, writable=True) as store, store.connection as connection:
+            connection.execute("UPDATE simulated_calls SET outcome = '=untrusted' WHERE id = 1")
+        self.assertEqual(self.request(path)[:2], (500, {"error": "localError"}))
 
     def test_web_summary_requires_a_local_session_and_only_accepts_the_url(self):
         path = "/api/chat/web"

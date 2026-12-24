@@ -1,9 +1,11 @@
 """Local metadata and confirmed task links for simulated calls."""
 
+import csv
 import re
-from datetime import datetime
+from datetime import UTC, datetime
+from io import StringIO
 from pathlib import Path
-from sqlite3 import Connection
+from sqlite3 import Connection, DataError
 from urllib.parse import parse_qs
 
 from .reminders import utc_timestamp
@@ -12,6 +14,16 @@ from .tasks import Task, TaskStore
 
 
 _PAGE_SIZE = 25
+_DIRECTIONS = {"inbound", "outbound"}
+_CONSENTS = {"granted", "declined", "withdrawn", "not_granted", "not_requested", "unknown"}
+_OUTCOMES = {state.value for state in CallState} | {"audio_failed"}
+_METRIC_FIELDS = ("schema_version", "simulation_date_utc", "direction", "outcome", "consent",
+                  "new_tasks", "reused_tasks", "render_ms")
+_FILTERS = """
+    WHERE (:direction IS NULL OR direction = :direction)
+      AND (:consent IS NULL OR consent = :consent)
+      AND (NOT :has_tasks OR EXISTS (SELECT 1 FROM simulated_call_tasks WHERE call_id = simulated_calls.id))
+"""
 
 
 def parse_history_query(query: str) -> dict:
@@ -23,8 +35,8 @@ def parse_history_query(query: str) -> dict:
     )
     if before is not None and re.fullmatch(r"[1-9][0-9]{0,17}", before) is None:
         raise ValueError("Invalid call history cursor.")
-    if (direction not in {None, "inbound", "outbound"}
-            or consent not in {None, "granted", "declined", "withdrawn", "not_granted", "not_requested", "unknown"}
+    if (direction is not None and direction not in _DIRECTIONS
+            or consent is not None and consent not in _CONSENTS
             or has_tasks not in {None, "1"}):
         raise ValueError("Invalid call history filter.")
     return {"before": int(before) if before else None, "direction": direction,
@@ -43,11 +55,22 @@ def _consent(report: CallReport | None) -> str:
     return "not_granted" if report.disclosure else "not_requested"
 
 
+def _has_history(connection: Connection) -> bool:
+    return connection.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'simulated_calls'"
+    ).fetchone() is not None
+
+
+def _has_render_time(connection: Connection) -> bool:
+    return any(column[1] == "render_ms" for column in connection.execute("PRAGMA table_info(simulated_calls)"))
+
+
 class CallHistory:
     def __init__(self, database: Path) -> None:
         self.database = database
 
-    def record(self, scenario: str | OutboundPreview, started: datetime, report: CallReport | None) -> int:
+    def record(self, scenario: str | OutboundPreview, started: datetime, report: CallReport | None,
+               *, render_ms: int | None = None) -> int:
         outbound = isinstance(scenario, OutboundPreview)
         with TaskStore.open(self.database, writable=True) as store, store.connection as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -58,9 +81,12 @@ class CallHistory:
                     direction TEXT NOT NULL,
                     scenario TEXT NOT NULL,
                     outcome TEXT NOT NULL,
-                    consent TEXT NOT NULL
+                    consent TEXT NOT NULL,
+                    render_ms INTEGER CHECK (render_ms >= 0)
                 )
             """)
+            if not _has_render_time(connection):
+                connection.execute("ALTER TABLE simulated_calls ADD COLUMN render_ms INTEGER CHECK (render_ms >= 0)")
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS simulated_call_tasks (
                     call_id INTEGER NOT NULL REFERENCES simulated_calls (id),
@@ -70,10 +96,11 @@ class CallHistory:
                 )
             """)
             inserted = connection.execute("""
-                INSERT INTO simulated_calls (started_at, direction, scenario, outcome, consent)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO simulated_calls (started_at, direction, scenario, outcome, consent, render_ms)
+                VALUES (?, ?, ?, ?, ?, ?)
             """, (utc_timestamp(started), "outbound" if outbound else "inbound",
-                  scenario.scenario if outbound else scenario, str(report.state) if report else "audio_failed", _consent(report)))
+                  scenario.scenario if outbound else scenario, str(report.state) if report else "audio_failed",
+                  _consent(report), render_ms))
             return inserted.lastrowid
 
     @staticmethod
@@ -89,19 +116,15 @@ class CallHistory:
             return {"calls": [], "next_before": None}
         with TaskStore.open(self.database) as store:
             connection = store.connection
-            if connection.execute(
-                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'simulated_calls'"
-            ).fetchone() is None:
+            if not _has_history(connection):
                 return {"calls": [], "next_before": None}
-            cursor = connection.execute("""
+            cursor = connection.execute(f"""
                 SELECT id, started_at, direction, scenario, outcome, consent
-                FROM simulated_calls
-                WHERE (? IS NULL OR id < ?)
-                  AND (? IS NULL OR direction = ?)
-                  AND (? IS NULL OR consent = ?)
-                  AND (NOT ? OR EXISTS (SELECT 1 FROM simulated_call_tasks WHERE call_id = simulated_calls.id))
-                ORDER BY id DESC LIMIT ?
-            """, (before, before, direction, direction, consent, consent, has_tasks, _PAGE_SIZE + 1))
+                FROM simulated_calls {_FILTERS}
+                  AND (:before IS NULL OR id < :before)
+                ORDER BY id DESC LIMIT :limit
+            """, {"before": before, "direction": direction, "consent": consent, "has_tasks": has_tasks,
+                  "limit": _PAGE_SIZE + 1})
             keys = [column[0] for column in cursor.description]
             rows = cursor.fetchall()
             calls = {row[0]: {**dict(zip(keys, row)), "tasks": []} for row in rows[:_PAGE_SIZE]}
@@ -115,3 +138,40 @@ class CallHistory:
                 for call_id, task_id, title, created in links:
                     calls[call_id]["tasks"].append({"id": task_id, "title": title, "created": bool(created)})
             return {"calls": list(calls.values()), "next_before": rows[_PAGE_SIZE - 1][0] if len(rows) > _PAGE_SIZE else None}
+
+    def export_metrics(self, *, direction: str | None, consent: str | None, has_tasks: bool) -> dict:
+        empty = {"count": 0, "csv": ""}
+        if not self.database.is_file():
+            return empty
+        with TaskStore.open(self.database) as store:
+            connection = store.connection
+            if not _has_history(connection):
+                return empty
+            duration = "render_ms" if _has_render_time(connection) else "NULL"
+            rows = connection.execute(f"""
+                SELECT started_at, direction, outcome, consent, COALESCE(new_tasks, 0),
+                       COALESCE(reused_tasks, 0), {duration}
+                FROM simulated_calls
+                LEFT JOIN (
+                    SELECT call_id, SUM(created) AS new_tasks, COUNT(*) - SUM(created) AS reused_tasks
+                    FROM simulated_call_tasks GROUP BY call_id
+                ) AS links ON links.call_id = simulated_calls.id
+                {_FILTERS}
+                ORDER BY id DESC
+            """, {"direction": direction, "consent": consent, "has_tasks": has_tasks})
+            output = StringIO(newline="")
+            writer = csv.writer(output)
+            writer.writerow(_METRIC_FIELDS)
+            count = 0
+            for started, direction, outcome, consent, new, reused, render_ms in rows:
+                if direction not in _DIRECTIONS or outcome not in _OUTCOMES or consent not in _CONSENTS:
+                    raise DataError("Invalid call categories.")
+                if render_ms is not None and (type(render_ms) is not int or render_ms < 0):
+                    raise DataError("Invalid processing time.")
+                try:
+                    day = datetime.fromisoformat(started).astimezone(UTC).date()
+                except (ValueError, TypeError, OverflowError) as exc:
+                    raise DataError("Invalid call date.") from exc
+                writer.writerow((1, day, direction, outcome, consent, new, reused, render_ms))
+                count += 1
+            return {"count": count, "csv": output.getvalue()} if count else empty

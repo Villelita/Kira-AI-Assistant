@@ -725,12 +725,18 @@ class _DashboardRequest(BaseHTTPRequestHandler):
         panel = self.server.panel
         if self.command == "GET":
             path, _, query = self.path.partition("?")
-            if path == "/api/calls/history":
+            if path in {"/api/calls/history", "/api/calls/metrics"}:
                 try:
                     filters = parse_history_query(query)
                 except ValueError as exc:
                     raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest") from exc
-                self._json(HTTPStatus.OK, panel.calls.history.list(**filters))
+                if path == "/api/calls/metrics":
+                    if filters.pop("before") is not None:
+                        raise PanelError(HTTPStatus.BAD_REQUEST, "invalidRequest")
+                    result = panel.calls.history.export_metrics(**filters)
+                else:
+                    result = panel.calls.history.list(**filters)
+                self._json(HTTPStatus.OK, result)
                 return
             asset = _ASSETS.get(self.path)
             if asset is not None:
