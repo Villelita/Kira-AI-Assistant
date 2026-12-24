@@ -21,7 +21,13 @@ On December 19, 2026, the owner granted read-only access from the local Windows 
 | Today | December 19, 2026 | Zero events and the normal empty agenda message. |
 | This week | December 14–20, 2026 | Zero events and the normal empty agenda message. |
 
-This run verified live consent, primary calendar access, the displayed local ranges, and the empty state. Matching a populated live event and its time against Google Calendar remains unverified. The evaluation records no account identifiers, credentials, or event contents. No calendar writes were performed.
+This run verified live consent, primary calendar access, the displayed local ranges, and the empty state. It did not include a populated event.
+
+## Populated live read
+
+On December 24, 2026, the owner approved a 15-minute test event on the primary calendar. The fixture was created directly in Google Calendar in Chrome. After the owner reauthorized the local dashboard's read scope, Kira displayed the same title and time interval in **Today** (December 24) and **This week** (December 21–27).
+
+Google Calendar displayed the event in Eastern Time. Kira used the browser's `America/Mexico_City` time zone and displayed both endpoints one hour earlier. Converting both displays to UTC produced the same start and end. The evaluation records no account identifiers, credentials, or event contents. Kira used only its read workflow.
 
 ## Method
 
