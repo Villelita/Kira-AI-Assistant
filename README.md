@@ -341,6 +341,8 @@ Select **Save to Tasks** (**Guardar en Tareas**) on a suggestion to review its t
 
 **Simulated call history** shows the direction, scenario, date, outcome, consent status, and linked tasks. Combine **Direction**, **Consent**, and **With saved tasks** to narrow the history. **Show older calls** keeps the selected filters. History starts with new runs from the dashboard and survives restarts. [History and retention](docs/DASHBOARD_CALLS_EVALUATION.md#simulated-call-history)
 
+Choose **Export metrics (CSV)** (**Exportar métricas (CSV)**) to download `kira-simulated-calls.csv` with one row per matching simulation across all pages. The dashboard shows the number of calls and skips the download if none match. For Power BI, replace the previous snapshot for the same filters to avoid counting calls twice. [CSV fields and timing](docs/DASHBOARD_CALLS_EVALUATION.md#simulated-call-metrics)
+
 ## Simulate an inbound call
 
 Run a synthetic scenario from the repository root. The terminal shows the call events, the AI disclosure, and, for a completed call with consent, transcript excerpts and task suggestions for review.

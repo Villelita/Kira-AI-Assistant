@@ -38,6 +38,24 @@ On December 19, 2026, 294 application tests, 27 research tests, 10 JavaScript un
 
 On December 19, 2026, 295 application tests, 27 research tests, 10 JavaScript unit tests, and the integrated Edge dashboard test passed. The API tests used synthetic calls and a temporary database to verify malformed filters, combined matches beyond the first unfiltered page, and pagination of matching rows. The Edge test verified the Spanish and English no-match messages, filter combinations, clearing the filters, and the Calls view at 320, 390, and 1440 pixels. The test used fixture audio without a telephony provider.
 
+## Simulated call metrics
+
+In **Calls**, choose **Export metrics (CSV)**. The authenticated local endpoint applies the current direction, consent, and saved-task filters to the entire history. The browser downloads `kira-simulated-calls.csv` in UTF-8 and shows a row count. An empty selection produces a message without a file. Each export is a snapshot. Replace the previous file when refreshing the same selection in Power BI.
+
+| Column | Meaning |
+| --- | --- |
+| `schema_version` | Export format version 1. |
+| `simulation_date_utc` | UTC start date in YYYY-MM-DD format. |
+| `direction`, `outcome`, `consent` | Fixed categories from the simulation history. |
+| `new_tasks`, `reused_tasks` | Counts of distinct confirmed task links, split by whether this call created or reused the task. |
+| `render_ms` | Elapsed whole milliseconds for local rendering, including speech synthesis, transcription, and WAV preparation. |
+
+The monotonic timer starts immediately before the audio renderer and stops when it returns. It excludes confirmation, database writes, browser playback, and network time. The field stays blank for earlier records, audio failures, and runs without audio. A zero is a measured duration under one millisecond. For a median, use only measured rows and report their count separately.
+
+On December 24, 2026, 297 application tests, 27 research tests, and 10 JavaScript unit tests passed. The integrated Edge scenario passed with fixture audio and again with the installed Supertonic and Whisper engines. Both runs used a temporary database and an isolated browser profile. The browser checked the downloaded CSV against the matching history, including records beyond the two-row test page. It verified the bilingual controls and empty results. API checks covered legacy storage, malformed input, authentication, multiple tasks on one call, and reused task links.
+
+The installed-engine run exported **28,718 ms** for one inbound simulation and **29,266 ms** for one answered outbound simulation. The no-answer row was blank. The browser observed audio after 28,941 ms and 29,469 ms respectively. These are single observations of scripted local scenarios on the Windows development laptop. They do not establish typical latency or provider performance.
+
 ## Reproduce
 
 Run this from the project root with the existing local audio assets available for the second case. The Edge test creates an isolated browser profile and uses synthetic fixtures for all calls.

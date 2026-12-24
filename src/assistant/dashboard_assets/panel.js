@@ -188,6 +188,8 @@ const strings = {
     callHistoryConsent: "Consentimiento", callConsentNotRequested: "No se solicitó", callConsentUnknown: "No se pudo verificar",
     callHistoryTasks: "Tareas guardadas", callHistoryNoTasks: "Ninguna tarea guardada", callHistoryReused: "Ya existía",
     callHistoryAudioFailed: "Error de audio",
+    callMetricsExport: "Exportar métricas (CSV)", callMetricsReady: "Llamadas en el CSV · {number}",
+    callMetricsEmpty: "No hay llamadas para exportar.", callMetricsFailed: "No se pudo preparar el CSV.",
     calendarConnect: "Conectar Google Calendar", calendarAgenda: "Agenda",
     calendarToday: "Hoy", calendarWeek: "Esta semana", calendarAllDay: "Todo el día",
     calendarStart: "Conecta Google Calendar para ver tu agenda.",
@@ -393,6 +395,8 @@ const strings = {
     callHistoryConsent: "Consent", callConsentNotRequested: "Not requested", callConsentUnknown: "Could not verify",
     callHistoryTasks: "Saved tasks", callHistoryNoTasks: "No saved tasks", callHistoryReused: "Already existed",
     callHistoryAudioFailed: "Audio error",
+    callMetricsExport: "Export metrics (CSV)", callMetricsReady: "Calls in the CSV · {number}",
+    callMetricsEmpty: "There are no calls to export.", callMetricsFailed: "The CSV could not be prepared.",
     calendarConnect: "Connect Google Calendar", calendarAgenda: "Agenda",
     calendarToday: "Today", calendarWeek: "This week", calendarAllDay: "All day",
     calendarStart: "Connect Google Calendar to see your agenda.",
@@ -478,6 +482,7 @@ const state = {
   calendar: { connected: false, busy: false, statusChecked: false, period: "today", window: null, events: [] },
   calls: { busy: false, review: null, result: null, audioUrl: null },
   callHistory: { calls: [], next: null, pending: null, loaded: false, failed: false },
+  callMetrics: { pending: null, status: null, count: 0 },
   confirmation: null, saving: false, notices: {},
 };
 
@@ -1303,6 +1308,15 @@ function openAppointment(draft) {
   } else reviewAppointment();
 }
 
+function downloadFile(file, name) {
+  const url = URL.createObjectURL(file);
+  const link = element("a");
+  link.href = url;
+  link.download = name;
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  link.click();
+}
+
 function downloadAppointment() {
   const appointment = state.appointment;
   if (!appointmentDialog.open || !appointment?.review) return;
@@ -1310,12 +1324,7 @@ function downloadAppointment() {
     appointment.calendarIdentity ??= { id: crypto.randomUUID(), stamp: new Date() };
     const contents = serializeAppointmentCalendar(appointment.review, appointment.calendarIdentity);
     const file = new Blob([contents], { type: "text/calendar;charset=utf-8" });
-    const url = URL.createObjectURL(file);
-    const link = element("a");
-    link.href = url;
-    link.download = "kira-appointment.ics";
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    link.click();
+    downloadFile(file, "kira-appointment.ics");
     notice("appointment-status", null);
   } catch {
     notice("appointment-status", "appointmentDownloadFailed", true);
@@ -1893,7 +1902,42 @@ function callHistoryFilters() {
   return params;
 }
 
+function renderCallMetrics() {
+  const { pending, status, count } = state.callMetrics;
+  byId("call-metrics-export").disabled = Boolean(pending);
+  const message = byId("call-metrics-status");
+  message.hidden = !status;
+  message.textContent = status ? translate(status, count) : "";
+}
+
+async function exportCallMetrics() {
+  const metrics = state.callMetrics;
+  const pending = {};
+  Object.assign(metrics, { pending, status: "loading", count: 0 });
+  renderCallMetrics();
+  try {
+    const filters = callHistoryFilters();
+    const result = await request(filters.size ? `/api/calls/metrics?${filters}` : "/api/calls/metrics");
+    if (metrics.pending !== pending) return;
+    if (result.count === 0) {
+      metrics.status = "callMetricsEmpty";
+    } else {
+      downloadFile(new Blob([result.csv], { type: "text/csv;charset=utf-8" }), "kira-simulated-calls.csv");
+      metrics.count = result.count;
+      metrics.status = "callMetricsReady";
+    }
+  } catch {
+    if (metrics.pending === pending) metrics.status = "callMetricsFailed";
+  } finally {
+    if (metrics.pending === pending) {
+      metrics.pending = null;
+      renderCallMetrics();
+    }
+  }
+}
+
 function renderCallHistory() {
+  renderCallMetrics();
   const { calls, next, pending, loaded, failed } = state.callHistory;
   const status = byId("call-history-status");
   const empty = callHistoryFilters().size ? "callHistoryNoMatches" : "callHistoryEmpty";
@@ -1928,6 +1972,7 @@ function renderCallHistory() {
 
 async function loadCallHistory(before = null) {
   const history = state.callHistory;
+  if (before === null) Object.assign(state.callMetrics, { pending: null, status: null, count: 0 });
   const pending = {};
   history.pending = pending;
   history.failed = false;
@@ -2401,6 +2446,7 @@ byId("call-direction").addEventListener("change", () => {
 byId("call-form").addEventListener("submit", submitSimulatedCall);
 byId("call-cancel").addEventListener("click", cancelCallReview);
 byId("call-confirm").addEventListener("click", confirmSimulatedDial);
+byId("call-metrics-export").addEventListener("click", exportCallMetrics);
 byId("call-history-filters").addEventListener("change", () => {
   Object.assign(state.callHistory, { calls: [], next: null, loaded: false });
   void loadCallHistory();

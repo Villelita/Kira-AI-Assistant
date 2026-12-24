@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -1365,10 +1365,14 @@ print(json.dumps({"edits": word_edits(expected, words(data["final"])), "words": 
   assert.deepEqual(await appointmentTimes(), [`${tomorrow}T23:45:00`, `${afterTomorrow}T00:15:00`]);
   assert.equal(await evaluate("state.calendar.connected"), false);
   assert.equal(await content("appointment-download"), "Descargar cita");
-  async function downloadedAppointment(folder) {
+  async function downloadTarget(folder) {
     const target = join(directory, folder);
     await mkdir(target);
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: target });
+    return target;
+  }
+  async function downloadedAppointment(folder) {
+    const target = await downloadTarget(folder);
     const started = performance.now();
     await click("appointment-download");
     const exported = await until(async () => {
@@ -1671,16 +1675,50 @@ print(json.dumps({"delivery_ms_after_deadline": milliseconds(seen, due)}))
   assert.deepEqual(await evaluate("state.callHistory.calls"), recordedCalls.filter(({ consent }) => consent === "not_requested"));
   await setHistoryFilter("tasks", "checked", true);
   assert.equal(await content("call-history-status"), "No hay llamadas que coincidan con los filtros.");
+  assert.equal(await content("call-metrics-export"), "Exportar métricas (CSV)");
+  const emptyFolder = await downloadTarget("metrics-empty");
+  await click("call-metrics-export");
+  await until(async () => (await content("call-metrics-status")) === "No hay llamadas para exportar.", "empty metrics");
+  assert.deepEqual(await readdir(emptyFolder), []);
   await click("language");
+  assert.equal(await content("call-metrics-export"), "Export metrics (CSV)");
+  assert.equal(await content("call-metrics-status"), "There are no calls to export.");
   assert.equal(await content("call-history-status"), "No calls match these filters.");
   assert.equal(await evaluate('document.querySelector("#call-history-tasks + span").textContent'), "With saved tasks");
   await setHistoryFilter("direction", "value", "inbound");
   await setHistoryFilter("consent", "value", "granted");
-  assert.deepEqual(await evaluate("state.callHistory.calls"),
-    recordedCalls.filter(({ direction, consent, tasks }) => direction === "inbound" && consent === "granted" && tasks.length));
+  const filteredCalls = recordedCalls.filter(({ direction, consent, tasks }) =>
+    direction === "inbound" && consent === "granted" && tasks.length);
+  assert.deepEqual(await evaluate("state.callHistory.calls"), filteredCalls);
+
+  async function verifyCallExport(folder, expected) {
+    const target = await downloadTarget(folder);
+    await click("call-metrics-export");
+    await until(async () => (await content("call-metrics-status")) === `Calls in the CSV · ${expected.length}`, "metrics count");
+    const path = join(target, "kira-simulated-calls.csv");
+    await until(() => existsSync(path), "metrics CSV download");
+    const [header, ...rows] = (await readFile(path, "utf8")).trimEnd().split("\r\n");
+    assert.equal(header, "schema_version,simulation_date_utc,direction,outcome,consent,new_tasks,reused_tasks,render_ms");
+    assert.equal(rows.length, expected.length);
+    rows.forEach((row, index) => {
+      const call = expected[index];
+      const fields = row.split(",");
+      const created = call.tasks.filter(task => task.created).length;
+      assert.deepEqual(fields.slice(0, 7), ["1", call.started_at.slice(0, 10), call.direction,
+        call.outcome, call.consent, String(created), String(call.tasks.length - created)]);
+      assert.equal(fields.length, 8);
+      if (call.outcome === "no_answer") assert.equal(fields[7], "");
+      else assert.match(fields[7], /^\d+$/);
+      if (realCallAudio && folder === "metrics-all" && fields[7]) {
+        context.diagnostic(`Exported ${call.direction} processing time: ${fields[7]} ms.`);
+      }
+    });
+  }
+  if (filteredCalls.length) await verifyCallExport("metrics-filtered", filteredCalls);
   await setHistoryFilter("tasks", "checked", false);
   await setHistoryFilter("consent", "value", "");
   await setHistoryFilter("direction", "value", "");
   assert.deepEqual(await evaluate("state.callHistory.calls"), recordedCalls.slice(0, 2));
+  await verifyCallExport("metrics-all", recordedCalls);
   assert.deepEqual(errors, []);
 });

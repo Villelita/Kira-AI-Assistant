@@ -11,7 +11,7 @@ from http import HTTPStatus
 from pathlib import Path
 from secrets import token_urlsafe
 from threading import Lock
-from time import monotonic
+from time import monotonic, monotonic_ns
 from unicodedata import normalize
 
 from .call_history import CallHistory
@@ -106,8 +106,10 @@ class DashboardCalls:
         try:
             with self._review_lock:
                 self._task_review = None
+            render_started = monotonic_ns()
             result = render_call_audio(scenario, confirmed=confirmed, speech=self._speech, whisper=self._voice)
-            call_id = self.history.record(scenario, started, result.report)
+            render_ms = (monotonic_ns() - render_started) // 1_000_000 if result.wav else None
+            call_id = self.history.record(scenario, started, result.report, render_ms=render_ms)
             report = asdict(result.report)
             if result.report.state == CallState.COMPLETED and result.report.suggestions:
                 review = _TaskReview(token_urlsafe(24), session, call_id, result.report.suggestions)
