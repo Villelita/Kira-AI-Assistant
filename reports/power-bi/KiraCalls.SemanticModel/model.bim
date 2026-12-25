@@ -1,0 +1,183 @@
+{
+  "name": "KiraCalls",
+  "compatibilityLevel": 1600,
+  "model": {
+    "culture": "en-US",
+    "defaultPowerBIDataSourceVersion": "powerBI_V3",
+    "expressions": [
+      {
+        "name": "SnapshotPath",
+        "kind": "m",
+        "expression": "\"\" meta [IsParameterQuery=true, Type=\"Text\", IsParameterQueryRequired=false]"
+      }
+    ],
+    "tables": [
+      {
+        "name": "Calls",
+        "columns": [
+          {
+            "name": "schema_version",
+            "dataType": "int64",
+            "sourceColumn": "schema_version",
+            "summarizeBy": "none",
+            "formatString": "0",
+            "isHidden": true
+          },
+          {
+            "name": "simulation_date_utc",
+            "dataType": "dateTime",
+            "sourceColumn": "simulation_date_utc",
+            "summarizeBy": "none",
+            "formatString": "yyyy-MM-dd"
+          },
+          {
+            "name": "direction",
+            "dataType": "string",
+            "sourceColumn": "direction",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "outcome",
+            "dataType": "string",
+            "sourceColumn": "outcome",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "consent",
+            "dataType": "string",
+            "sourceColumn": "consent",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "new_tasks",
+            "dataType": "int64",
+            "sourceColumn": "new_tasks",
+            "summarizeBy": "none",
+            "formatString": "0"
+          },
+          {
+            "name": "reused_tasks",
+            "dataType": "int64",
+            "sourceColumn": "reused_tasks",
+            "summarizeBy": "none",
+            "formatString": "0"
+          },
+          {
+            "name": "render_ms",
+            "dataType": "int64",
+            "sourceColumn": "render_ms",
+            "summarizeBy": "none",
+            "formatString": "0"
+          },
+          {
+            "name": "data_source",
+            "dataType": "string",
+            "sourceColumn": "data_source",
+            "summarizeBy": "none",
+            "isHidden": true
+          }
+        ],
+        "measures": [
+          {
+            "name": "Source",
+            "expression": "CALCULATE(SELECTEDVALUE('Calls'[data_source]), REMOVEFILTERS('Calls'))"
+          },
+          {
+            "name": "Simulations",
+            "expression": "COALESCE(COUNTROWS('Calls'), 0)",
+            "formatString": "0"
+          },
+          {
+            "name": "Completed calls",
+            "expression": "CALCULATE([Simulations], KEEPFILTERS('Calls'[outcome] = \"completed\"))",
+            "formatString": "0"
+          },
+          {
+            "name": "Completion rate",
+            "expression": "DIVIDE([Completed calls], [Simulations])",
+            "formatString": "0.0%"
+          },
+          {
+            "name": "Calls with tasks",
+            "expression": "COALESCE(COUNTROWS(FILTER('Calls', 'Calls'[new_tasks] + 'Calls'[reused_tasks] > 0)), 0)",
+            "formatString": "0"
+          },
+          {
+            "name": "New tasks",
+            "expression": "COALESCE(SUM('Calls'[new_tasks]), 0)",
+            "formatString": "0"
+          },
+          {
+            "name": "Reused links",
+            "expression": "COALESCE(SUM('Calls'[reused_tasks]), 0)",
+            "formatString": "0"
+          },
+          {
+            "name": "Measured calls",
+            "expression": "COUNT('Calls'[render_ms]) + 0",
+            "formatString": "0"
+          },
+          {
+            "name": "Median seconds",
+            "expression": "DIVIDE(MEDIAN('Calls'[render_ms]), 1000)",
+            "formatString": "0.000"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Calls",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Example = Text.Combine({",
+                "        \"schema_version,simulation_date_utc,direction,outcome,consent,new_tasks,reused_tasks,render_ms\",",
+                "        \"1,2026-01-05,inbound,completed,granted,1,0,\",",
+                "        \"1,2026-01-05,inbound,completed,granted,0,1,\",",
+                "        \"1,2026-01-06,outbound,completed,granted,0,0,\",",
+                "        \"1,2026-01-06,outbound,no_answer,not_requested,0,0,\",",
+                "        \"1,2026-01-07,inbound,declined,declined,0,0,\",",
+                "        \"1,2026-01-07,inbound,audio_failed,unknown,0,0,\"",
+                "    }, \"#(lf)\"),",
+                "    IsExample = SnapshotPath = \"\",",
+                "    Content = if IsExample then Text.ToBinary(Example, TextEncoding.Utf8) else File.Contents(SnapshotPath),",
+                "    Raw = Csv.Document(Content, [Delimiter = \",\", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),",
+                "    Headers = Table.PromoteHeaders(Raw, [PromoteAllScalars = true]),",
+                "    Expected = {\"schema_version\", \"simulation_date_utc\", \"direction\", \"outcome\", \"consent\", \"new_tasks\", \"reused_tasks\", \"render_ms\"},",
+                "    Checked = if Table.ColumnNames(Headers) = Expected and not Table.IsEmpty(Headers)",
+                "        then Headers else error \"Expected a nonempty Kira call metrics CSV with the version 1 header.\",",
+                "    NullableTime = Table.ReplaceValue(Checked, \"\", null, Replacer.ReplaceValue, {\"render_ms\"}),",
+                "    Typed = Table.TransformColumnTypes(NullableTime, {",
+                "        {\"schema_version\", Int64.Type}, {\"simulation_date_utc\", type date}, {\"direction\", type text},",
+                "        {\"outcome\", type text}, {\"consent\", type text}, {\"new_tasks\", Int64.Type},",
+                "        {\"reused_tasks\", Int64.Type}, {\"render_ms\", Int64.Type}",
+                "    }, \"en-US\"),",
+                "    Valid = Table.SelectRows(Typed, each [schema_version] = 1 and [simulation_date_utc] <> null",
+                "        and List.Contains({\"inbound\", \"outbound\"}, [direction])",
+                "        and List.Contains({\"completed\", \"unauthorized\", \"declined\", \"withdrawn\", \"disconnected\", \"ended_without_consent\", \"no_answer\", \"audio_failed\"}, [outcome])",
+                "        and List.Contains({\"granted\", \"declined\", \"withdrawn\", \"not_granted\", \"not_requested\", \"unknown\"}, [consent])",
+                "        and [new_tasks] <> null and [new_tasks] >= 0 and [reused_tasks] <> null and [reused_tasks] >= 0",
+                "        and ([render_ms] = null or [render_ms] >= 0)),",
+                "    Accepted = if Table.RowCount(Valid) = Table.RowCount(Typed) then Valid else error \"Invalid Kira call metrics row.\",",
+                "    Source = Table.AddColumn(Accepted, \"data_source\", each if IsExample then \"Sample data\" else \"Local CSV\", type text)",
+                "in",
+                "    Source"
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "annotations": [
+      {
+        "name": "PBI_QueryOrder",
+        "value": "[\"SnapshotPath\",\"Calls\"]"
+      },
+      {
+        "name": "__PBI_TimeIntelligenceEnabled",
+        "value": "0"
+      }
+    ]
+  }
+}

@@ -41,7 +41,9 @@ The owner directed the project to finish Phase 4, return to the remaining Phase 
 
 **Simulated call metrics implemented with owner approval.** The bilingual dashboard exports a filtered CSV snapshot and records local audio processing time for new simulations that produce audio. This supplies a dataset for a later Power BI report. [Metrics evaluation](DASHBOARD_CALLS_EVALUATION.md#simulated-call-metrics)
 
-**Call performance analysis.** The [analysis](CALL_PERFORMANCE_ANALYSIS.md) compares two measured local runs and provides a reproducible six-row example for the report's count and rate definitions. A Power BI report still requires its own implementation milestone.
+**Call performance analysis.** The [analysis](CALL_PERFORMANCE_ANALYSIS.md) compares two measured local runs and provides a reproducible six-row example for the report's count and rate definitions.
+
+**Power BI report implemented with owner approval.** Power BI Desktop refreshed the embedded example and a separate synthetic CSV. The report filters by date, direction, and consent and displays completion, saved tasks, and processing time. The owner's first operational snapshot remains pending. [Report evaluation](POWER_BI_REPORT.md)
 
 ## First research milestone
 

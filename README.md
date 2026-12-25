@@ -345,6 +345,10 @@ Select **Save to Tasks** (**Guardar en Tareas**) on a suggestion to review its t
 
 Choose **Export metrics (CSV)** (**Exportar métricas (CSV)**) to download `kira-simulated-calls.csv` with one row per matching simulation across all pages. The dashboard shows the number of calls and skips the download if none match. For Power BI, replace the previous snapshot for the same filters to avoid counting calls twice. [CSV fields and timing](docs/DASHBOARD_CALLS_EVALUATION.md#simulated-call-metrics)
 
+### Review the Power BI report
+
+Open [KiraCalls.pbip](reports/power-bi/KiraCalls.pbip) in Power BI Desktop and select **Refresh now** to see six fictional calls labeled **Sample data**. For your own metrics, run `pwsh -File scripts/prepare-power-bi.ps1` once, save the dashboard export as `.local/power-bi/kira-simulated-calls.csv`, and open `.local/power-bi/KiraCalls.pbip`. Select **Refresh** after replacing the CSV. [Report setup and evaluation](docs/POWER_BI_REPORT.md)
+
 ## Simulate an inbound call
 
 Run a synthetic scenario from the repository root. The terminal shows the call events, the AI disclosure, and, for a completed call with consent, transcript excerpts and task suggestions for review.

@@ -307,6 +307,8 @@ History filters combine direction, consent state, and the presence of a task lin
 
 The dashboard measures audio rendering with a monotonic clock and saves nullable `render_ms` alongside each call. The first new record upgrades an older schema inside the recording transaction. The read-only metrics query shares the history filters and aggregates task links by call before joining them. It returns a CSV snapshot and row count to the browser. A filter change invalidates any pending download. [Metrics evaluation](DASHBOARD_CALLS_EVALUATION.md#simulated-call-metrics)
 
+The Power BI project imports one versioned CSV into a single Calls table. Power Query checks the header, types, and category values. DAX measures respond to date, direction, and consent filters. The setup script binds the local copy to the CSV through `SnapshotPath`. Refresh replaces the data in the model. [Report evaluation](POWER_BI_REPORT.md)
+
 ## Supervised Gmail replies
 
 The Gmail panel routes preview, cancellation, and confirmation through separate session-protected endpoints. The server reads reply metadata with the existing inbox grant, resolves one eligible target, and checks that the separately authorized send account matches the inbox account. The server holds an immutable reply and an expiring one-time confirmation. It reserves a SQLite receipt before the provider call, serializes the confirmed reply as plain-text MIME, and submits it with the original thread ID. Responses update the receipt to accepted, rejected, or uncertain. A pending receipt also blocks another send after a crash. [Gmail threaded replies](https://developers.google.com/workspace/gmail/api/guides/threads) · [Supervised Gmail send evaluation](GMAIL_SEND_EVALUATION.md)
