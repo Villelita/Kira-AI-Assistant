@@ -33,8 +33,8 @@ schema_version,simulation_date_utc,direction,outcome,consent,new_tasks,reused_ta
 
 Count each row once. Completion rate divides completed calls by all calls in the selection. A call contributes once to the task count when either task column is positive. Sum each task column separately. The reused link in this example belongs to the same task as the earlier new link.
 
-## Power BI report design
+## Power BI report
 
 Use one local CSV snapshot as the source. Replace the snapshot on refresh because later task saves can change existing rows. Use the UTC date, direction, and consent as filters. Recalculate rates from the selected rows and display an unavailable value when the denominator is zero. Show the number of measured rows alongside median processing time and exclude blank durations from that median. A measured zero remains a valid observation.
 
-The proposed report compares outcomes by direction and shows separate counts for newly created tasks and reused links. The current export contains only renderer time. Browser timing comes from the evaluation and requires a separate source for any future comparison.
+The [Power BI report](POWER_BI_REPORT.md) compares outcomes by direction and shows separate counts for newly created tasks and reused links. The current export contains only renderer time. Browser timing comes from the evaluation and requires a separate source for any future comparison.

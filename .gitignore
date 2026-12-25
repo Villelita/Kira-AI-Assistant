@@ -2,5 +2,7 @@
 /.uv-python/
 /.venv/
 /.local/
+**/.pbi/
+/reports/power-bi/**/kira-simulated-calls.csv
 __pycache__/
 *.py[cod]
